@@ -129,6 +129,14 @@ regex-syntax = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 wasm-bindgen = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz"]
 EOF
 fi
 
@@ -202,6 +210,8 @@ info "Building Go engine helper..."
 (cd urdt-node-orchestrator/engines/go && go build -o urdt-go .)
 
 # --- Step 9b: Cross-flavor test suite (JavaScript, PCRE2, Python, .NET) ---
+info "Running Rust engine unit tests..."
+(cd urdt-core-rs && cargo test)
 info "Running cross-flavor test suite..."
 (cd urdt-node-orchestrator && npm test)
 
