@@ -52,3 +52,9 @@ jobs:
       # unit tests and the cross-flavor suite.
       - name: Set up, build, and test
         run: ./setup.sh
+
+      # What a user gets: the packed tarball, installed into an empty project
+      # and used with nothing on PATH but Node.
+      - name: Install the packed tarball and use it with only Node
+        working-directory: urdt-node-orchestrator
+        run: npm run check-package

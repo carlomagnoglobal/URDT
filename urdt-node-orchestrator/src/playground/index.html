@@ -296,7 +296,10 @@ function renderResults(all) {
     const n = source.matches.length;
     const differ = ran.length - same.length;
     summary.className = `pill ${differ ? 'warn' : 'ok'}`;
-    summary.textContent = `${n} match${n === 1 ? '' : 'es'} · ${same.length} of ${ran.length} flavors agree${skipped.length ? ` · ${skipped.length} can't express it` : ''}`;
+    const cannot = skipped.filter((r) => !r.unavailable).length;
+    const missing = skipped.length - cannot;
+    summary.textContent = `${n} match${n === 1 ? '' : 'es'} · ${same.length} of ${ran.length} flavors agree`
+      + `${cannot ? ` · ${cannot} can't express it` : ''}${missing ? ` · ${missing} not set up here` : ''}`;
   }
   const validity = $('validity');
   const invalid = ran.filter((r) => !r.isValid).map((r) => r.flavor);
@@ -308,6 +311,7 @@ function renderResults(all) {
 }
 
 function badge(r, source) {
+  if (r.unavailable) return el('span', { class: 'pill', text: 'not set up here' });
   if (r.skipped) return el('span', { class: 'pill', text: source?.isValid === false ? 'skipped' : 'not expressible' });
   if (r.timedOut) return el('span', { class: 'pill bad', text: 'timed out' });
   if (!r.isValid) return el('span', { class: 'pill bad', text: 'invalid' });

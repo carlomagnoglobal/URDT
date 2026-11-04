@@ -511,7 +511,25 @@ The WASM core can also be used on its own:
 (cd urdt-node-orchestrator && npm run typecheck)  # TypeScript declarations
 ```
 
-CI runs `setup.sh` on every pull request (`.github/workflows/ci.yml`).
+CI runs `setup.sh` on every pull request (`.github/workflows/ci.yml`), then
+`npm run check-package`. That packs `@urdt/core`, installs the tarball into an
+empty project, and uses it with nothing on PATH but Node. The flavors that ship
+as WebAssembly must work, and `urdt doctor` must name a fix for the others.
+
+### Releasing
+
+`.github/workflows/release.yml` publishes `@urdt/core` to npm, with
+provenance, when a version tag is pushed. It runs only after two things you
+set up:
+
+1. an npm token with publish rights, stored as the `NPM_TOKEN` repository
+   secret (Settings → Secrets and variables → Actions);
+2. a tag that matches `version` in `urdt-node-orchestrator/package.json`,
+   for example `git tag v1.0.0 && git push origin v1.0.0`.
+
+The workflow builds everything, runs every test and the package check, and
+publishes only if all of them pass. `CHANGELOG.md` lists what each version
+contains.
 
 ## Known limits
 

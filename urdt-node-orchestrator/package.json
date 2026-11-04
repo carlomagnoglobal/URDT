@@ -1,7 +1,7 @@
 {
   "name": "@urdt/core",
   "version": "1.0.0",
-  "description": "Universal Regex Designer & Tester: run, validate, translate and explain regular expressions on nine real engines",
+  "description": "Universal Regex Designer & Tester: run, validate, translate and explain regular expressions on twelve real engines, from JavaScript and PCRE2 to POSIX grep, C++ and ICU",
   "keywords": [
     "regex",
     "regular-expression",
@@ -13,10 +13,17 @@
     "ruby",
     "go",
     "rust",
+    "posix",
+    "grep",
+    "cpp",
+    "icu",
     "translator",
+    "playground",
     "tester"
   ],
   "license": "MIT",
+  "homepage": "https://github.com/carlomagnoglobal/URDT#readme",
+  "bugs": "https://github.com/carlomagnoglobal/URDT/issues",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/carlomagnoglobal/URDT.git",
@@ -66,7 +73,11 @@
     "typecheck": "tsc -p types",
     "build-engines": "node src/cli.js build-engines",
     "doctor": "node src/cli.js doctor",
-    "prepack": "node scripts/prepack.js"
+    "prepack": "node scripts/prepack.js",
+    "check-package": "node scripts/check-package.js"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "commander": "^11.1.0",

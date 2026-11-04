@@ -1,6 +1,7 @@
 // Registry: runs a pattern on one flavor, or on all of them.
 // "Universal" here means write a pattern once in its source flavor and run it
 // everywhere, translating syntax with the Rust transpiler where it has a meaning.
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ENGINE_DIR, FLAVORS, MATCH_TIMEOUT_MS, checkFlags, failure } from './common.js';
 import { runJavaScript } from './javascript.js';
@@ -98,15 +99,48 @@ function locateError(result, flavor, pattern, flags) {
   };
 }
 
+// Helpers that `urdt build-engines` compiles (the package ships the WebAssembly ones prebuilt).
+const BUILT = {
+  pcre2: ['pcre2', 'urdt-pcre2.wasm'],
+  go: ['go', 'urdt-go.wasm'],
+  posix: ['posix', 'urdt-posix.wasm'],
+  '.NET': ['dotnet', 'bin', 'urdt-dotnet.dll'],
+  java: ['java', 'out', 'UrdtMatch.class'],
+  cpp: ['cpp', 'urdt-cpp'],
+  icu: ['icu', 'urdt-icu'],
+};
+
+/**
+ * In a run across flavors, an engine that is not set up on this machine is a
+ * skip with `unavailable: true`, not an invalid pattern: its helper is not
+ * built, or its runtime (Perl, Python, Ruby, Java, .NET) cannot start.
+ */
+function unavailableBefore(flavor) {
+  const artifact = BUILT[flavor];
+  if (artifact && !existsSync(path.join(ENGINE_DIR, ...artifact))) {
+    return { flavor, skipped: true, unavailable: true, reason: `${flavor} is not built here; run \`urdt build-engines\`` };
+  }
+  return null;
+}
+
+function unavailableAfter(flavor, result) {
+  const message = result.error?.message ?? '';
+  if (!message.startsWith('could not start ')) return null;
+  return { flavor, skipped: true, unavailable: true, reason: `${flavor} is not installed here (${message.slice('could not start '.length)}); see \`urdt doctor\`` };
+}
+
 /**
  * Translate `pattern` from `source` into every flavor and run them all.
- * Flavors the pattern cannot be translated into are reported as skipped, not guessed.
+ * Flavors the pattern cannot be translated into are reported as skipped, not
+ * guessed; so are flavors whose engine is not set up here (`unavailable`).
  */
 export async function runAllFlavors({ pattern, source, flags = '', target, timeoutMs = MATCH_TIMEOUT_MS }) {
   const results = await Promise.all(planTranslations(pattern, source, flags).map(async (plan) => {
     if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
+    const missing = unavailableBefore(plan.flavor);
+    if (missing) return missing;
     const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags: plan.flags, target, timeoutMs, groupNames: plan.groupNames });
-    return { ...result, pattern: plan.pattern, flags: plan.flags, translation: plan.translation };
+    return unavailableAfter(plan.flavor, result) ?? { ...result, pattern: plan.pattern, flags: plan.flags, translation: plan.translation };
   }));
 
   return { source, pattern, results, consensus: consensus(results) };
@@ -139,8 +173,10 @@ export async function validatePattern(flavor, { pattern, flags = '' }) {
 export async function validateAllFlavors({ pattern, source, flags = '' }) {
   const results = await Promise.all(planTranslations(pattern, source, flags).map(async (plan) => {
     if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
+    const missing = unavailableBefore(plan.flavor);
+    if (missing) return missing;
     const result = await validatePattern(plan.flavor, { pattern: plan.pattern, flags: plan.flags });
-    return { ...result, pattern: plan.pattern, flags: plan.flags, translation: plan.translation };
+    return unavailableAfter(plan.flavor, result) ?? { ...result, pattern: plan.pattern, flags: plan.flags, translation: plan.translation };
   }));
   const ran = results.filter((r) => !r.skipped);
   return {
@@ -150,7 +186,9 @@ export async function validateAllFlavors({ pattern, source, flags = '' }) {
     validIn: ran.filter((r) => r.isValid).map((r) => r.flavor),
     invalidIn: ran.filter((r) => !r.isValid).map((r) => r.flavor),
     // The translator refused: the flavor has no equivalent for something the pattern uses.
-    notExpressibleIn: results.filter((r) => r.skipped).map((r) => r.flavor),
+    notExpressibleIn: results.filter((r) => r.skipped && !r.unavailable).map((r) => r.flavor),
+    // The flavor's engine is not set up on this machine (see `urdt doctor`).
+    unavailableIn: results.filter((r) => r.unavailable).map((r) => r.flavor),
   };
 }
 
@@ -199,6 +237,8 @@ function consensus(results) {
   return {
     ranFlavors: ran.map((r) => r.flavor),
     skippedFlavors: results.filter((r) => r.skipped).map((r) => r.flavor),
+    // Skipped because the engine is not set up here, not because of the pattern.
+    unavailableFlavors: results.filter((r) => r.unavailable).map((r) => r.flavor),
     agreeOnValidity: ran.every((r) => r.isValid === ran[0]?.isValid),
     agreeOnMatches: valid.length === ran.length && valid.every((r) => canonicalMatches(r.matches) === canonicalMatches(valid[0].matches)),
   };
