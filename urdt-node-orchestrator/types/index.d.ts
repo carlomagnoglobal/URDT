@@ -69,11 +69,15 @@ export interface SkippedFlavor {
   flavor: Flavor;
   skipped: true;
   reason: string;
+  /** The engine is not set up on this machine (see `urdt doctor`), rather than the pattern being untranslatable. */
+  unavailable?: true;
 }
 
 export interface Consensus {
   ranFlavors: Flavor[];
   skippedFlavors: Flavor[];
+  /** The subset of skippedFlavors whose engine is not set up here. */
+  unavailableFlavors: Flavor[];
   agreeOnValidity: boolean;
   agreeOnMatches: boolean;
 }
@@ -130,6 +134,7 @@ export interface AllFlavorsValidation {
   validIn: Flavor[];
   invalidIn: Flavor[];
   notExpressibleIn: Flavor[];
+  unavailableIn: Flavor[];
 }
 
 export declare function validatePattern(flavor: Flavor, options: { pattern: string; flags?: string }): Promise<ValidationResult>;

@@ -55,6 +55,16 @@ test('doctor names a missing runtime and how to fix it', () => {
   assert.equal(python.fix, 'install Python 3');
 });
 
+test('-F all skips an engine that is not set up here, instead of calling the pattern invalid', () => {
+  const out = JSON.parse(run(['src/cli.js', '-p', 'a+', '-t', 'baa', '-F', 'all'], { URDT_PERL: '/nonexistent/perl' }));
+  const perl = out.results.find((r) => r.flavor === 'perl');
+  assert.equal(perl.skipped, true);
+  assert.equal(perl.unavailable, true);
+  assert.match(perl.reason, /not installed here.*urdt doctor/);
+  assert.deepEqual(out.consensus.unavailableFlavors, ['perl']);
+  assert.equal(out.consensus.agreeOnValidity, true);
+});
+
 test('build-engines rebuilds the compiled helpers and reports each one', () => {
   const results = urdt.buildEngines({ only: ['go'], log: () => {} });
   assert.deepEqual(results.map((r) => [r.flavor, r.status]), [['go', 'built']]);

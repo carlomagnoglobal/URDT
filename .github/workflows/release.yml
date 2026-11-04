@@ -1,0 +1,68 @@
+name: Release
+
+# Publishes @urdt/core to npm when a version tag (v1.0.0, …) is pushed.
+# Nothing runs until someone pushes such a tag, and publishing also needs an
+# npm token in the repository secrets (Settings → Secrets → Actions: NPM_TOKEN).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  id-token: write # npm provenance: links the package to this workflow run
+
+jobs:
+  publish:
+    name: Build, test, check the package, publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      # The tag must match the version being published.
+      - name: Check the tag matches package.json
+        run: |
+          version="$(node -p "require('./urdt-node-orchestrator/package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${version}" >&2
+            exit 1
+          fi
+
+      # Builds the WASM core and the prebuilt WebAssembly engines that ship in
+      # the package, and runs every test.
+      - name: Set up, build, and test
+        run: ./setup.sh
+
+      - name: Install the packed tarball and use it with only Node
+        working-directory: urdt-node-orchestrator
+        run: npm run check-package
+
+      - name: Publish
+        working-directory: urdt-node-orchestrator
+        run: npm publish --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
