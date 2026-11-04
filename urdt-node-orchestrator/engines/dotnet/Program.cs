@@ -20,7 +20,8 @@ void Reply(object payload)
     stdout.Flush();
 }
 
-object Invalid(string message, int index = 0, bool timedOut = false) =>
+// index is null when there is no pattern position (timeouts, helper errors).
+object Invalid(string message, int? index = null, bool timedOut = false) =>
     new { isValid = false, error = new { message, index }, matches = Array.Empty<object>(), truncated = false, timedOut };
 
 object Handle(Request request)
@@ -46,7 +47,7 @@ object Handle(Request request)
     }
     catch (RegexParseException e)
     {
-        return Invalid(e.Message, e.Offset);
+        return Invalid(e.Message, e.Offset >= 0 ? e.Offset : null);
     }
 
     var names = regex.GetGroupNames().Where(n => !int.TryParse(n, out _)).ToArray();
@@ -73,7 +74,7 @@ object Handle(Request request)
     }
     catch (RegexMatchTimeoutException)
     {
-        return Invalid($"execution exceeded {timeoutMs}ms (possible catastrophic backtracking)", 0, true);
+        return Invalid($"execution exceeded {timeoutMs}ms (possible catastrophic backtracking)", null, true);
     }
 
     return new { isValid = true, error = (object?)null, matches, truncated };

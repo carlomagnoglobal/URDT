@@ -13,7 +13,8 @@ require 'json'
 MAX_MATCHES = 10_000
 
 def invalid(message, timed_out: false)
-  { isValid: false, error: { message: message, index: 0 }, matches: [], truncated: false, timedOut: timed_out }
+  # Onigmo reports no error position, so index is null.
+  { isValid: false, error: { message: message, index: nil }, matches: [], truncated: false, timedOut: timed_out }
 end
 
 def handle(request)

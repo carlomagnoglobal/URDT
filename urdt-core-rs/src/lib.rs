@@ -28,6 +28,7 @@ pub fn match_pattern(pattern: &str, flags: &str, target: &str) -> String {
         "matches": outcome.matches,
         "truncated": outcome.truncated,
         "error": outcome.error,
+        "errorIndex": outcome.error_index,
     }))
 }
 

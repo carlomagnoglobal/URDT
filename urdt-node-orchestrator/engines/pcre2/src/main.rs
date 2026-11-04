@@ -21,7 +21,8 @@ struct Request {
     target: String,
 }
 
-fn invalid(message: String, index: usize) -> Value {
+/// `index` is null when there is no pattern position (match-time errors).
+fn invalid(message: String, index: Option<usize>) -> Value {
     json!({"isValid": false, "error": {"message": message, "index": index}, "matches": [], "truncated": false})
 }
 
@@ -41,7 +42,15 @@ fn handle(req: &Request) -> Value {
 
     let regex = match builder.build(&req.pattern) {
         Ok(r) => r,
-        Err(e) => return invalid(e.to_string(), e.offset().unwrap_or(0)),
+        // PCRE2 reports a UTF-8 byte offset; convert it to UTF-16 units.
+        Err(e) => {
+            let index = e.offset().map(|bytes| {
+                String::from_utf8_lossy(&req.pattern.as_bytes()[..bytes.min(req.pattern.len())])
+                    .encode_utf16()
+                    .count()
+            });
+            return invalid(e.to_string(), index);
+        }
     };
 
     let names: Vec<String> = regex.capture_names().iter().flatten().cloned().collect();
@@ -56,7 +65,7 @@ fn handle(req: &Request) -> Value {
         let captures = match captures {
             Ok(c) => c,
             // Includes "match limit exceeded" on catastrophic backtracking.
-            Err(e) => return invalid(e.to_string(), 0),
+            Err(e) => return invalid(e.to_string(), None),
         };
         let whole = match captures.get(0) {
             Some(m) => m,
@@ -95,7 +104,7 @@ fn main() {
         }
         let reply = match serde_json::from_str::<Request>(&line) {
             Ok(req) => handle(&req),
-            Err(e) => invalid(format!("helper error: {e}"), 0),
+            Err(e) => invalid(format!("helper error: {e}"), None),
         };
         if emit(reply).is_err() {
             return; // the orchestrator went away

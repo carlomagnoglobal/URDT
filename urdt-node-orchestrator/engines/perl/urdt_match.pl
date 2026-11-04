@@ -4,7 +4,9 @@
 # Protocol: writes {"ready":true} once started, then reads one JSON request per
 # line on stdin and writes one JSON reply per line on stdout:
 #   {"pattern","flags","target","timeoutMs"} -> {"isValid","error","matches","truncated"}
-# Indexes are UTF-16 code units so they match JavaScript and .NET.
+# Indexes are UTF-16 code units so they match JavaScript and .NET. Perl gives no
+# numeric error position, so error.index is read from its "<-- HERE" marker
+# (null when there is none).
 #
 # Perl defers signals until a regex finishes, so alarm() cannot stop a runaway
 # match. The Node orchestrator enforces the time limit by killing this process
@@ -18,11 +20,26 @@ my $MAX_MATCHES = 10_000;
 my $decoder = JSON::PP->new->utf8;
 my $encoder = JSON::PP->new->ascii;
 
+sub utf16_len {
+    my ($text) = @_;
+    return length(Encode::encode('UTF-16LE', $text)) / 2;
+}
+
+# "... marked by <-- HERE in m/ab( <-- HERE cd/": the text before the marker is
+# the pattern prefix where Perl stopped. Trust it only if it really is a prefix.
+sub marker_index {
+    my ($message, $pattern) = @_;
+    return undef unless $message =~ /marked by <-- HERE in m\/(.*?) <-- HERE /s;
+    my $prefix = $1;
+    return undef unless substr($pattern, 0, length $prefix) eq $prefix;
+    return utf16_len($prefix);
+}
+
 sub invalid {
-    my ($message) = @_;
+    my ($message, $index) = @_;
     return {
         isValid   => JSON::PP::false,
-        error     => { message => $message, index => 0 },
+        error     => { message => $message, index => $index },
         matches   => [],
         truncated => JSON::PP::false,
     };
@@ -42,7 +59,7 @@ sub handle {
     if (!defined $regex) {
         my $message = $@ || 'invalid pattern';
         $message =~ s/\s+at \(eval \d+\).*\z//s;
-        return invalid($message);
+        return invalid($message, marker_index($message, $pattern));
     }
 
     my @matches;
@@ -54,7 +71,7 @@ sub handle {
         }
         my ($start, $end) = ($-[0], $+[0]);
         # Perl offsets are characters; convert the prefix to UTF-16 code units.
-        my $utf16_index = length(Encode::encode('UTF-16LE', substr($target, 0, $start))) / 2;
+        my $utf16_index = utf16_len(substr($target, 0, $start));
         my %groups = map { $_ => $+{$_} } sort keys %-;
         push @matches, {
             value  => substr($target, $start, $end - $start),

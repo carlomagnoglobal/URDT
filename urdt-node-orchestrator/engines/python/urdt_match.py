@@ -3,7 +3,8 @@
 Protocol: writes {"ready": true} once started, then reads one JSON request per
 line on stdin and writes one JSON reply per line on stdout:
   {"pattern", "flags", "target", "timeoutMs"} -> {"isValid", "error", "matches", "truncated"}
-Indexes are UTF-16 code units so they match JavaScript strings.
+Indexes are UTF-16 code units so they match JavaScript strings. error.index is
+null when Python gives no position.
 
 Python's re cannot be interrupted mid-match, so the Node orchestrator enforces
 the time limit by killing this process at the deadline; the next request
@@ -17,7 +18,11 @@ MAX_MATCHES = 10_000
 FLAG_BITS = {"i": re.IGNORECASE, "m": re.MULTILINE, "s": re.DOTALL, "x": re.VERBOSE}
 
 
-def invalid(message, index=0):
+def utf16_len(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
+def invalid(message, index=None):
     return {"isValid": False, "error": {"message": message, "index": index},
             "matches": [], "truncated": False}
 
@@ -30,7 +35,9 @@ def handle(req):
     try:
         rx = re.compile(req["pattern"], flags)
     except re.error as err:
-        return invalid(err.msg, err.pos or 0)
+        # err.pos counts code points; convert to UTF-16 units.
+        pos = None if err.pos is None else utf16_len(req["pattern"][:err.pos])
+        return invalid(err.msg, pos)
 
     target = req["target"]
     matches, truncated = [], False
@@ -38,7 +45,7 @@ def handle(req):
         if len(matches) == MAX_MATCHES:
             truncated = True
             break
-        utf16_index = len(target[:m.start()].encode("utf-16-le")) // 2
+        utf16_index = utf16_len(target[:m.start()])
         matches.append({"value": m.group(0), "index": utf16_index, "groups": m.groupdict()})
     return {"isValid": True, "error": None, "matches": matches, "truncated": truncated}
 

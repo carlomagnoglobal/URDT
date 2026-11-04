@@ -26,9 +26,10 @@ type request struct {
 	Target  string `json:"target"`
 }
 
+// Index is always null: Go's regexp reports no error position.
 type errorBody struct {
 	Message string `json:"message"`
-	Index   int    `json:"index"`
+	Index   *int   `json:"index"`
 }
 
 type match struct {

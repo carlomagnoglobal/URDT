@@ -27,11 +27,14 @@ pub struct MatchOutcome {
     pub matches: Vec<Match>,
     pub truncated: bool,
     pub error: Option<String>,
+    /// UTF-16 offset of a syntax error in the pattern, when one is known.
+    #[serde(skip)]
+    pub error_index: Option<usize>,
 }
 
 impl MatchOutcome {
     fn failure(message: String) -> Self {
-        Self { is_valid: false, matches: Vec::new(), truncated: false, error: Some(message) }
+        Self { is_valid: false, matches: Vec::new(), truncated: false, error: Some(message), error_index: None }
     }
 }
 
@@ -53,7 +56,11 @@ pub fn match_all(pattern: &str, flags: &str, target: &str) -> MatchOutcome {
 
     let regex = match builder.build() {
         Ok(re) => re,
-        Err(err) => return MatchOutcome::failure(err.to_string()),
+        Err(err) => {
+            let mut outcome = MatchOutcome::failure(err.to_string());
+            outcome.error_index = syntax_error_index(pattern, flags);
+            return outcome;
+        }
     };
 
     let names: Vec<String> = regex.capture_names().flatten().map(str::to_string).collect();
@@ -80,7 +87,27 @@ pub fn match_all(pattern: &str, flags: &str, target: &str) -> MatchOutcome {
         });
     }
 
-    MatchOutcome { is_valid: true, matches, truncated, error: None }
+    MatchOutcome { is_valid: true, matches, truncated, error: None, error_index: None }
+}
+
+/// Where a pattern fails to parse, as a UTF-16 offset. The regex crate only
+/// reports errors as text, so re-parse with regex-syntax (which it uses
+/// internally) to get the span. `None` for errors with no position, such as a
+/// pattern that compiles to more than the memory limit.
+fn syntax_error_index(pattern: &str, flags: &str) -> Option<usize> {
+    let mut parser = regex_syntax::ParserBuilder::new();
+    parser
+        .case_insensitive(flags.contains('i'))
+        .multi_line(flags.contains('m'))
+        .dot_matches_new_line(flags.contains('s'))
+        .ignore_whitespace(flags.contains('x'));
+    let byte_offset = match parser.build().parse(pattern) {
+        Ok(_) => return None,
+        Err(regex_syntax::Error::Parse(e)) => e.span().start.offset,
+        Err(regex_syntax::Error::Translate(e)) => e.span().start.offset,
+        Err(_) => return None,
+    };
+    pattern.get(..byte_offset).map(|prefix| prefix.encode_utf16().count())
 }
 
 #[cfg(test)]
@@ -129,6 +156,16 @@ mod tests {
         let out = match_all("(ab", "", "ab");
         assert!(!out.is_valid);
         assert!(out.error.is_some());
+    }
+
+    #[test]
+    fn syntax_errors_report_their_utf16_position() {
+        assert_eq!(match_all("ab(cd", "", "x").error_index, Some(2));
+        assert_eq!(match_all("a)b", "", "x").error_index, Some(1));
+        // The emoji is two UTF-16 units, so the group starts at 4, not at its byte offset 6.
+        assert_eq!(match_all("😀ab(cd", "", "x").error_index, Some(4));
+        assert_eq!(match_all("(a)\\1", "", "x").error_index, Some(3));
+        assert_eq!(match_all("ok", "", "x").error_index, None);
     }
 
     #[test]

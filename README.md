@@ -82,12 +82,37 @@ budget before it kills a helper.
   "error": null,
   "metrics": { "executionTimeMs": 31.2 },
   "matches": [{ "value": "2024-05", "index": 9, "groups": { "y": "2024", "m": "05" } }],
-  "truncated": false
+  "truncated": false,
+  "timedOut": false
 }
 ```
 
-Invalid patterns return `isValid: false` and `error: { message, index }`.
-Groups that did not take part in a match are `null`.
+This is the spec's `URDTResponse`, and `tests/schema.test.js` checks every
+flavor's output against it. URDT adds three things:
+
+- **`truncated`:** results stopped at the 10,000-match cap.
+- **`timedOut`:** the match was stopped at its time budget.
+- **`error.indexSource`:** where the error position came from (below).
+
+Groups that did not take part in a match are `null`, because JSON has no
+`undefined`. `metrics.stepsTaken` is optional in the spec, and none of the
+nine engines exposes a step count, so it is omitted.
+
+### Error positions
+
+An invalid pattern returns `isValid: false` and
+`error: { message, index, indexSource }`. `index` is a UTF-16 offset into the
+pattern. `indexSource` says where it came from:
+
+| `indexSource` | Meaning | Flavors |
+|---|---|---|
+| `engine` | The flavor's own engine reported it. PCRE2's byte offsets and Python's code-point offsets are converted to UTF-16, and Perl's is read from its `<-- HERE` marker | `pcre2`, `perl`, `python`, `.NET`, `java`, `rust` |
+| `core` | The engine gives no position, so URDT's universal parser supplies one | `javascript`, `ruby`, `go` |
+| `none` | Not a place in the pattern (a timeout, an unsupported flag, a helper failure); `index` is 0 | any |
+
+Engines disagree about *where* an error is. For `ab(cd`, Python and Rust
+point at the unclosed `(` (2), while PCRE2, .NET and Java point at the end
+(5). URDT reports each engine's own answer.
 
 ## Validation and feature support
 
@@ -183,12 +208,37 @@ node src/cli.js -p '(?P<w>ab)(?P=w)' -t 'xababx' -F all -s python
 | Option | Meaning |
 |---|---|
 | `-p, --pattern` | Pattern to test (required) |
-| `-t, --target` | Text to match (required) |
+| `-t, --target` | Text to match (required unless `--validate`) |
 | `-f, --flags` | Flags, for example `im` |
 | `-F, --flavor` | A flavor name, or `all` (default `javascript`) |
 | `-s, --source` | Flavor the pattern is written in, used with `all` (default `javascript`) |
 | `--validate` | Check the pattern without matching; `--target` is then not needed |
 | `--timeout` | Match time budget per flavor, in milliseconds (default `200`) |
+| `--request <file>` | Read a JSON request, or an array of them, from a file (`-` for stdin) |
+
+### JSON requests
+
+The orchestrator also takes the spec's `URDTRequest` as JSON. `targetText` is
+the spec's name; `target` works too. Everything except `pattern` is optional:
+
+```bash
+echo '{ "pattern": "(?P<y>\\d{4})", "targetText": "in 2024", "flavor": "python" }' \
+  | node src/cli.js --request -
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `pattern` | required | The regular expression |
+| `targetText` (or `target`) | required unless `mode` is `validate` | Text to match |
+| `flags` | `""` | `i`, `m`, `s`, `x` |
+| `flavor` | `javascript` | A flavor name, or `all` |
+| `source` | `javascript` | The pattern's own flavor, used with `all` |
+| `mode` | `match` | `match` or `validate` |
+| `timeoutMs` | `200` | Match time budget |
+
+An array of requests returns an array of results, in order. A malformed
+request returns `isValid: false`, with an error starting `invalid request:`.
+From code, use `handleRequest` / `handleRequests` in `src/request.js`.
 
 ### JavaScript API
 
@@ -233,8 +283,10 @@ CI runs `setup.sh` on every pull request (`.github/workflows/ci.yml`).
   fresh one, which takes about 30 ms.
 - **Rust has no time limit.** It runs in-process and in linear time, so only
   the input size bounds it.
-- **Error positions are approximate for some flavors.** `error.index` is 0
-  for JavaScript, Perl, Ruby, Go and Rust.
+- **Some error positions come from URDT, not the engine.** JavaScript, Ruby
+  and Go report no position, so URDT's parser supplies one
+  (`indexSource: "core"`). It can point somewhere other than where that engine
+  would.
 
 The design specs are in the repository root: `specification document outlines.md`
 (orchestrator) and `specification document serves md` (Rust engine).

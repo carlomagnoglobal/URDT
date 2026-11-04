@@ -12,7 +12,8 @@ let re;
 try {
   re = new RegExp(pattern, flags + 'g');
 } catch (err) {
-  parentPort.postMessage({ isValid: false, error: { message: err.message, index: 0 }, matches: [] });
+  // V8 reports no error position; the orchestrator fills one in from the core parser.
+  parentPort.postMessage({ isValid: false, error: { message: err.message, index: null }, matches: [] });
   return;
 }
 const matches = [];

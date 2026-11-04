@@ -26,7 +26,7 @@ function runRust({ pattern, flags, target }) {
   const elapsed = performance.now() - started;
   return Promise.resolve(unifiedResult('rust', {
     isValid: body.isValid,
-    error: body.error ? { message: body.error, index: 0 } : null,
+    error: body.error ? { message: body.error, index: body.errorIndex ?? null } : null,
     matches: body.matches,
     truncated: body.truncated,
   }, elapsed));
@@ -65,7 +65,31 @@ export function runEngine(flavor, { pattern, flags = '', target, timeoutMs = MAT
   }
   const flagError = checkFlags(flavor, flags);
   if (flagError) return Promise.resolve(failure(flavor, flagError));
-  return ENGINES[flavor]({ pattern, flags, target, timeoutMs });
+  return ENGINES[flavor]({ pattern, flags, target, timeoutMs })
+    .then((result) => locateError(result, flavor, pattern, flags));
+}
+
+/**
+ * Gives every error a numeric `index` (UTF-16, spec: where the pattern failed)
+ * and says where it came from:
+ * - "engine": the flavor's own engine reported it
+ * - "core": the engine gave none (JavaScript, Ruby, Go), so it comes from the
+ *   universal parser
+ * - "none": not a place in the pattern (timeouts, bad flags, helper failures),
+ *   or nobody knows; index is 0
+ */
+function locateError(result, flavor, pattern, flags) {
+  const { error } = result;
+  if (!error || error.indexSource) return result;
+  if (Number.isInteger(error.index)) {
+    return { ...result, error: { ...error, indexSource: 'engine' } };
+  }
+  const core = JSON.parse(analyze_pattern(pattern, flavor, flags));
+  const known = !core.isValid && Number.isInteger(core.error?.index);
+  return {
+    ...result,
+    error: { ...error, index: known ? core.error.index : 0, indexSource: known ? 'core' : 'none' },
+  };
 }
 
 /**

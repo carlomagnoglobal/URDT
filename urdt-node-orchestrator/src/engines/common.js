@@ -54,14 +54,16 @@ export function unifiedResult(flavor, body, executionTimeMs) {
   };
 }
 
+// Errors that are not about a place in the pattern (bad flags, timeouts,
+// helper failures) carry index 0 with indexSource "none".
 export function failure(flavor, message, index = 0, executionTimeMs = 0) {
-  return unifiedResult(flavor, { isValid: false, error: { message, index }, matches: [] }, executionTimeMs);
+  return unifiedResult(flavor, { isValid: false, error: { message, index, indexSource: 'none' }, matches: [] }, executionTimeMs);
 }
 
 export function timeoutFailure(flavor, timeoutMs, executionTimeMs) {
   return unifiedResult(flavor, {
     isValid: false,
-    error: { message: `execution exceeded ${timeoutMs}ms (possible catastrophic backtracking)`, index: 0 },
+    error: { message: `execution exceeded ${timeoutMs}ms (possible catastrophic backtracking)`, index: 0, indexSource: 'none' },
     matches: [],
     timedOut: true,
   }, executionTimeMs);

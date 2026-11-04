@@ -37,7 +37,7 @@ public final class UrdtMatch {
             try {
                 reply = handle(parseFlatObject(line));
             } catch (RuntimeException e) {
-                reply = invalid("helper error: " + e, 0, false);
+                reply = invalid("helper error: " + e, null, false);
             }
             out.print(reply);
             out.print('\n');
@@ -66,7 +66,7 @@ public final class UrdtMatch {
         try {
             compiled = Pattern.compile(pattern, bits);
         } catch (PatternSyntaxException e) {
-            return invalid(e.getDescription(), Math.max(e.getIndex(), 0), false);
+            return invalid(e.getDescription(), e.getIndex() >= 0 ? e.getIndex() : null, false);
         }
 
         List<String> names = new ArrayList<>(new TreeMap<>(compiled.namedGroups()).keySet());
@@ -94,7 +94,7 @@ public final class UrdtMatch {
                 count++;
             }
         } catch (DeadlineExceeded e) {
-            return invalid("execution exceeded " + timeoutMs + "ms (possible catastrophic backtracking)", 0, true);
+            return invalid("execution exceeded " + timeoutMs + "ms (possible catastrophic backtracking)", null, true);
         }
         return "{\"isValid\":true,\"error\":null,\"matches\":[" + matches + "],\"truncated\":" + truncated + "}";
     }
@@ -108,8 +108,9 @@ public final class UrdtMatch {
         }
     }
 
-    private static String invalid(String message, int index, boolean timedOut) {
-        return "{\"isValid\":false,\"error\":{\"message\":" + quote(message) + ",\"index\":" + index
+    /** {@code index} is null when Java gives no position. */
+    private static String invalid(String message, Integer index, boolean timedOut) {
+        return "{\"isValid\":false,\"error\":{\"message\":" + quote(message) + ",\"index\":" + (index == null ? "null" : index)
                 + "},\"matches\":[],\"truncated\":false,\"timedOut\":" + timedOut + "}";
     }
 
