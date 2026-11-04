@@ -26,4 +26,11 @@ export const PROBES = {
   comment_group: { pattern: 'a(?#note)b', target: 'ab', expect: ['ab'] },
   quote_meta: { pattern: '\\Qa.b\\E', target: 'a.b', expect: ['a.b'] },
   posix_class: { pattern: '[[:alpha:]]+', target: 'ab', expect: ['ab'] },
+  horizontal_space: { pattern: '\\h', target: ' \t\u00a0ag', expect: [' ', '\t', '\u00a0'] },
+  vertical_space: { pattern: '\\v', target: '\u000b\nv', expect: ['\u000b', '\n'] },
+  linebreak: { pattern: '\\R', target: 'x\r\ny\nz', expect: ['\r\n', '\n'] },
+  relative_backreference: { pattern: '(a)\\g{-1}', target: 'aa', expect: ['aa'] },
+  ruby_relative_backreference: { pattern: '(a)\\k<-1>', target: 'aa', expect: ['aa'] },
+  assertion_conditional: { pattern: '(?(?=a)ab|cd)', target: 'ab cd', expect: ['ab', 'cd'] },
+  oniguruma_subroutine: { pattern: '(a|b\\g<1>c)', target: 'bbacc', expect: ['bbacc'] },
 };

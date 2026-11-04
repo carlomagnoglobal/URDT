@@ -38,6 +38,13 @@ pub enum Feature {
     CommentGroup,
     QuoteMeta,
     PosixClass,
+    HorizontalSpace,
+    VerticalSpace,
+    Linebreak,
+    RelativeBackreference,
+    RubyRelativeBackreference,
+    AssertionConditional,
+    OnigurumaSubroutine,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +83,13 @@ impl Feature {
             Feature::CommentGroup => "comment group (?#…)",
             Feature::QuoteMeta => "quoted literal \\Q…\\E",
             Feature::PosixClass => "POSIX class such as [:alpha:]",
+            Feature::HorizontalSpace => "horizontal whitespace \\h",
+            Feature::VerticalSpace => "vertical whitespace \\v",
+            Feature::Linebreak => "line break \\R",
+            Feature::RelativeBackreference => "relative backreference \\g{-1}",
+            Feature::RubyRelativeBackreference => "relative backreference \\k<-1>",
+            Feature::AssertionConditional => "conditional on an assertion (?(?=…)…|…)",
+            Feature::OnigurumaSubroutine => "subroutine call \\g<name>",
         }
     }
 }
@@ -106,6 +120,14 @@ const TABLE: &[(Feature, &str)] = &[
     (Feature::CommentGroup, "-YYYY-Y--"),
     (Feature::QuoteMeta, "~Y~--Y~Y-"),
     (Feature::PosixClass, "~YY~~~YYY"),
+    // Ruby reads \h as a hex digit; elsewhere \v is the single vertical-tab character.
+    (Feature::HorizontalSpace, "~YY--Y~--"),
+    (Feature::VerticalSpace, "~YY~~Y~~~"),
+    (Feature::Linebreak, "~YY--YY--"),
+    (Feature::RelativeBackreference, "~YY---~--"),
+    (Feature::RubyRelativeBackreference, "~-----Y--"),
+    (Feature::AssertionConditional, "-YY-Y----"),
+    (Feature::OnigurumaSubroutine, "~Y----Y--"),
 ];
 
 /// How `flavor` treats `feature`, or `None` for an unknown flavor.
@@ -160,7 +182,7 @@ mod tests {
         let before = seen.len();
         seen.dedup();
         assert_eq!(seen.len(), before);
-        assert_eq!(seen.len(), 23);
+        assert_eq!(seen.len(), 30);
     }
 
     #[test]

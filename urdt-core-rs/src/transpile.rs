@@ -48,9 +48,15 @@ pub fn translate(pattern: &str, from: &str, to: &str, flags: &str) -> Result<Tra
         .map_err(|e| format!("pattern does not parse (at {}): {}", e.index, e.message))?;
 
     // The source must really support what it uses; otherwise its meaning is unknown.
-    // The one exception is a different meaning the emitter knows exactly:
-    // Python's \Z is the very end of the text (everyone else's \z).
-    let known_meaning = |feature: Feature| from == "python" && feature == Feature::EndOfTextBeforeNewline;
+    // The exceptions are different meanings the emitter knows exactly:
+    // - Python's \Z is the very end of the text (everyone else's \z);
+    // - outside PCRE2, Perl and Java, \v is the single vertical-tab character;
+    // - Ruby's \h is a hex digit.
+    let known_meaning = |feature: Feature| {
+        (from == "python" && feature == Feature::EndOfTextBeforeNewline)
+            || feature == Feature::VerticalSpace
+            || (from == "ruby" && feature == Feature::HorizontalSpace)
+    };
     for (feature, _) in &parsed.features {
         match support(from, *feature) {
             Some(Support::Supported) => {}
@@ -67,6 +73,8 @@ pub fn translate(pattern: &str, from: &str, to: &str, flags: &str) -> Result<Tra
 
     let mut groups = Vec::new();
     collect_groups(&parsed.ast, &mut groups);
+    let mut group_starts = Vec::new();
+    collect_group_starts(&parsed.ast, &mut group_starts);
     let (Some(src), Some(tgt)) = (semantics(from), semantics(to)) else {
         return Err("unknown flavor".to_string());
     };
@@ -92,6 +100,7 @@ pub fn translate(pattern: &str, from: &str, to: &str, flags: &str) -> Result<Tra
         src,
         tgt,
         groups,
+        group_starts,
         // `extended` follows the target: literal spaces need escaping only if it runs in x mode.
         mode: Mode { multiline: flags.contains('m'), dotall: flags.contains('s'), extended: out.flags.contains('x') },
         out,
@@ -108,6 +117,45 @@ struct Mode {
     extended: bool,
 }
 
+/// One escape token that can stand outside brackets: \d, \x0B, \p{L}, \P{Nd}.
+fn is_single_escape(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('\\') else { return false };
+    let mut chars = rest.chars();
+    match chars.next() {
+        Some('p' | 'P') => {
+            let tail: String = chars.collect();
+            tail.len() == 1 || (tail.starts_with('{') && tail.ends_with('}') && !tail[1..].contains('{'))
+        }
+        Some('x') => {
+            let tail: String = chars.collect();
+            tail.len() == 2 && tail.chars().all(|c| c.is_ascii_hexdigit())
+        }
+        Some(c) if c.is_ascii_alphabetic() => chars.next().is_none(),
+        _ => false,
+    }
+}
+
+/// Where each capture group opens (UTF-16), for resolving relative references.
+fn collect_group_starts(node: &Node, out: &mut Vec<usize>) {
+    match &node.token {
+        Token::CaptureGroup { inner, .. } => {
+            out.push(node.span[0]);
+            collect_group_starts(inner, out);
+        }
+        Token::Quantifier { inner, .. }
+        | Token::Group { inner, .. }
+        | Token::Lookaround { inner, .. }
+        | Token::AtomicGroup(inner) => collect_group_starts(inner, out),
+        Token::Conditional { assertion, yes, no, .. } => {
+            for n in [assertion.as_deref(), Some(&**yes), no.as_deref()].into_iter().flatten() {
+                collect_group_starts(n, out);
+            }
+        }
+        Token::Alternation(items) | Token::Concat(items) => items.iter().for_each(|n| collect_group_starts(n, out)),
+        _ => {}
+    }
+}
+
 /// Capture groups in opening order: (index, name).
 fn collect_groups(node: &Node, out: &mut Vec<(u32, Option<String>)>) {
     match &node.token {
@@ -119,7 +167,10 @@ fn collect_groups(node: &Node, out: &mut Vec<(u32, Option<String>)>) {
         | Token::Group { inner, .. }
         | Token::Lookaround { inner, .. }
         | Token::AtomicGroup(inner) => collect_groups(inner, out),
-        Token::Conditional { yes, no, .. } => {
+        Token::Conditional { assertion, yes, no, .. } => {
+            if let Some(assertion) = assertion {
+                collect_groups(assertion, out);
+            }
             collect_groups(yes, out);
             if let Some(no) = no {
                 collect_groups(no, out);
@@ -152,6 +203,7 @@ struct Emitter<'a> {
     src: &'static Semantics,
     tgt: &'static Semantics,
     groups: Vec<(u32, Option<String>)>,
+    group_starts: Vec<usize>,
     mode: Mode,
     out: Translation,
 }
@@ -273,8 +325,8 @@ impl Emitter<'_> {
                 self.require(Feature::AtomicGroup)?;
                 Ok(format!("(?>{})", self.emit(inner)?))
             }
-            Token::Backreference { index, name } => self.backreference(*index, name.as_deref()),
-            Token::Conditional { condition, yes, no } => self.conditional(condition, yes, no.as_deref()),
+            Token::Backreference { index, name } => self.backreference(*index, name.as_deref(), node),
+            Token::Conditional { condition, assertion, yes, no } => self.conditional(condition, assertion.as_deref(), yes, no.as_deref()),
             Token::Recursion(target) => self.recursion(target),
             Token::InlineFlags(flags) => self.inline_flags(flags, node),
             Token::Comment(text) => {
@@ -373,6 +425,13 @@ impl Emitter<'_> {
             other => return Ok(other.to_string()), // \b, \B
         };
         let emitted = self.anchor(&anchor)?;
+        let line_anchor = matches!(anchor, Anchor::LineStart | Anchor::LineEnd);
+        if line_anchor && !self.same_line_rules(&anchor) && !emitted.contains("(?<") {
+            self.warn(format!(
+                "{text} under m: {} and {} disagree on what ends a line, and {} has no lookarounds to keep {}'s rules",
+                self.from, self.to, self.to, self.from
+            ));
+        }
         if emitted != text {
             self.rewrite(format!("{text} written as {emitted} for {}", self.to));
         }
@@ -392,6 +451,7 @@ impl Emitter<'_> {
             Anchor::TextStart if !multiline => Ok("^".to_string()),
             Anchor::TextStart if self.supports(Feature::StartOfText) => Ok("\\A".to_string()),
             Anchor::TextStart => refuse("a start-of-text anchor"),
+            Anchor::LineStart | Anchor::LineEnd if !self.same_line_rules(anchor) => self.emulated_line_anchor(anchor),
             Anchor::LineStart if multiline => Ok("^".to_string()),
             Anchor::LineStart if self.supports(Feature::ScopedFlags) => Ok("(?m:^)".to_string()),
             Anchor::LineStart => refuse("a start-of-line anchor"),
@@ -411,6 +471,47 @@ impl Emitter<'_> {
             Anchor::LineEnd if self.supports(Feature::ScopedFlags) => Ok("(?m:$)".to_string()),
             Anchor::LineEnd => refuse("an end-of-line anchor"),
         }
+    }
+
+    /// Do source and target agree on where this line anchor matches under m?
+    fn same_line_rules(&self, anchor: &Anchor) -> bool {
+        let (s, t) = (self.src, self.tgt);
+        let caret_rule = !matches!(anchor, Anchor::LineStart) || s.caret_after_final_break == t.caret_after_final_break;
+        s.line_breaks == t.line_breaks && s.crlf_single_break == t.crlf_single_break && caret_rule
+    }
+
+    /// The source's exact line anchor, written with lookarounds:
+    /// ^ is "start of text, or just after one of the source's line breaks"; $ is
+    /// "end of text, or just before one". Without lookarounds, keep the target's
+    /// own anchor and say how it differs.
+    fn emulated_line_anchor(&self, anchor: &Anchor) -> Result<String, String> {
+        let s = self.src;
+        let line_start = matches!(anchor, Anchor::LineStart);
+        if !(self.supports(Feature::Lookbehind) && self.supports(Feature::Lookahead)) {
+            return self.anchor_with_warning(anchor);
+        }
+        let breaks: String = s.line_breaks.chars().map(Self::class_char).collect();
+        // Java counts \r\n as one break, so it never matches between \r and \n.
+        let not_inside_crlf = if s.crlf_single_break { "(?!(?<=\\r)\\n)" } else { "" };
+        Ok(if line_start {
+            let not_at_end = if s.caret_after_final_break { "" } else { "(?=[\\s\\S])" };
+            format!("(?:(?<![\\s\\S])|(?<=[{breaks}]){not_at_end}{not_inside_crlf})")
+        } else {
+            format!("(?:(?![\\s\\S])|(?=[{breaks}]){not_inside_crlf})")
+        })
+    }
+
+    /// Fallback for targets without lookarounds: the target's own line anchor.
+    fn anchor_with_warning(&self, anchor: &Anchor) -> Result<String, String> {
+        // Recorded by the caller via `assertion`, which owns `&mut self`.
+        let text = if self.target_multiline() {
+            if matches!(anchor, Anchor::LineStart) { "^" } else { "$" }
+        } else if self.supports(Feature::ScopedFlags) {
+            if matches!(anchor, Anchor::LineStart) { "(?m:^)" } else { "(?m:$)" }
+        } else {
+            return Err(format!("{} cannot express {}'s line anchors", self.to, self.from));
+        };
+        Ok(text.to_string())
     }
 
     // ---- quantifiers and groups ------------------------------------------
@@ -451,15 +552,13 @@ impl Emitter<'_> {
         }
     }
 
-    fn backreference(&mut self, index: Option<u32>, name: Option<&str>) -> Result<String, String> {
+    fn backreference(&mut self, index: Option<u32>, name: Option<&str>, node: &Node) -> Result<String, String> {
         match (index, name) {
             (Some(n), _) => {
                 self.require(Feature::Backreference)?;
                 Ok(format!("\\{}", self.map_group_number(n)?))
             }
-            (None, Some(name)) if name.starts_with('-') || name.starts_with('+') => {
-                Err(format!("relative backreference \\g{{{name}}} is not translated"))
-            }
+            (None, Some(name)) if name.starts_with('-') || name.starts_with('+') => self.relative_backreference(name, node),
             (None, Some(name)) => {
                 if self.supports(Feature::NamedBackreference) {
                     Ok(format!("\\k<{name}>"))
@@ -473,12 +572,46 @@ impl Emitter<'_> {
         }
     }
 
-    fn conditional(&mut self, condition: &str, yes: &Node, no: Option<&Node>) -> Result<String, String> {
+    /// `\g{-1}` / `\k<-1>`: kept where the target has a relative form, otherwise
+    /// resolved to the absolute group number.
+    fn relative_backreference(&mut self, offset: &str, node: &Node) -> Result<String, String> {
+        if self.supports(Feature::RelativeBackreference) {
+            return Ok(format!("\\g{{{offset}}}"));
+        }
+        if self.supports(Feature::RubyRelativeBackreference) {
+            return Ok(format!("\\k<{offset}>"));
+        }
+        self.require(Feature::Backreference)?;
+        let Ok(delta) = offset.parse::<i64>() else {
+            return Err(format!("relative backreference {offset} is not a number"));
+        };
+        let opened_before = self.group_starts.iter().filter(|&&s| s < node.span[0]).count() as i64;
+        let absolute = if delta < 0 { opened_before + delta + 1 } else { opened_before + delta };
+        if absolute < 1 || absolute as usize > self.groups.len() {
+            return Err(format!("relative backreference {offset} refers to a group that does not exist"));
+        }
+        let mapped = self.map_group_number(absolute as u32)?;
+        self.rewrite(format!("relative backreference {offset} written as \\{mapped} for {}", self.to));
+        Ok(format!("\\{mapped}"))
+    }
+
+    fn conditional(&mut self, condition: &str, assertion: Option<&Node>, yes: &Node, no: Option<&Node>) -> Result<String, String> {
         self.require(Feature::Conditional)?;
         let condition = if let Ok(n) = condition.parse::<u32>() {
             self.map_group_number(n)?.to_string()
         } else if condition == "assertion" {
-            return Err("conditionals on an assertion are not translated".to_string());
+            self.require(Feature::AssertionConditional)?;
+            let Some(assertion) = assertion else {
+                return Err("conditional is missing its assertion".to_string());
+            };
+            // "(?" + "(?=a)" + yes|no + ")" is the syntax for an assertion condition.
+            let test = self.emit(assertion)?;
+            let yes = self.emit(yes)?;
+            let no = match no {
+                Some(no) => format!("|{}", self.emit(no)?),
+                None => String::new(),
+            };
+            return Ok(format!("(?{test}{yes}{no})"));
         } else {
             let name = condition.trim_matches(|c| matches!(c, '<' | '>' | '\''));
             if name.starts_with('R') || name.is_empty() {
@@ -494,18 +627,27 @@ impl Emitter<'_> {
         Ok(format!("(?({condition}){yes}{no})"))
     }
 
+    /// Recursion and subroutine calls, in the target's spelling:
+    /// (?R) (?1) (?&name) for PCRE2 and Perl, \g<0> \g<1> \g<name> for Ruby.
     fn recursion(&mut self, target: &str) -> Result<String, String> {
-        self.require(Feature::Recursion)?;
-        if target == "R" {
-            return Ok("(?R)".to_string());
+        let pcre_style = self.supports(Feature::Recursion);
+        if !pcre_style && !self.supports(Feature::OnigurumaSubroutine) {
+            return Err(self.unsupported(Feature::Recursion));
         }
-        if let Ok(n) = target.parse::<u32>() {
-            return Ok(format!("(?{})", self.map_group_number(n)?));
-        }
-        if target.starts_with(['+', '-']) {
-            return Ok(format!("(?{target})"));
-        }
-        Ok(format!("(?&{target})"))
+        let whole = target == "R" || target == "0";
+        let call = if whole {
+            if pcre_style { "(?R)".to_string() } else { "\\g<0>".to_string() }
+        } else if let Ok(n) = target.parse::<u32>() {
+            let n = self.map_group_number(n)?;
+            if pcre_style { format!("(?{n})") } else { format!("\\g<{n}>") }
+        } else if target.starts_with(['+', '-']) {
+            if pcre_style { format!("(?{target})") } else { format!("\\g<{target}>") }
+        } else if pcre_style {
+            format!("(?&{target})")
+        } else {
+            format!("\\g<{target}>")
+        };
+        Ok(call)
     }
 
     // ---- inline flags ---------------------------------------------------
@@ -596,12 +738,22 @@ impl Emitter<'_> {
         let item_width: usize = items.first().map_or(0, |i| i.encode_utf16().count());
         let bare = !negated && items.len() == 1 && node.span[1] - node.span[0] == item_width;
 
+        if bare && items.first().is_some_and(|i| i == "\\R") {
+            return self.linebreak();
+        }
+        // A shorthand together with its own negation, such as [\s\S], is every
+        // character in every flavor, whatever the shorthand covers there.
+        let has = |x: &str| items.iter().any(|i| i == x);
+        if let Some(pair) = ["sS", "dD", "wW"].iter().find(|p| has(&format!("\\{}", &p[..1])) && has(&format!("\\{}", &p[1..]))) {
+            return Ok(format!("[{}\\{}\\{}]", if negated { "^" } else { "" }, &pair[..1], &pair[1..]));
+        }
         let mut parts = Vec::new();
         let mut negated_members = None;
         for item in items {
             if let Some(kind) = item.strip_prefix('\\').and_then(|r| r.chars().next()).filter(|_| item.chars().count() == 2) {
-                if "dDwWsS".contains(kind) {
-                    match self.shorthand(kind)? {
+                if "dDwWsShHvV".contains(kind) {
+                    let translated = if "hHvV".contains(kind) { self.space_shorthand(kind)? } else { self.shorthand(kind)? };
+                    match translated {
                         Shorthand::Keep(text) => parts.push(text),
                         Shorthand::Members { members, negated: false } => parts.push(members),
                         Shorthand::Members { members, negated: true } => {
@@ -630,10 +782,69 @@ impl Emitter<'_> {
             return Ok(format!("[{}{members}]", if negated { "" } else { "^" }));
         }
         let joined = parts.concat();
-        if bare && joined.starts_with('\\') && !joined[1..].contains('\\') {
-            return Ok(joined); // still a lone shorthand or property
+        if bare && is_single_escape(&joined) {
+            return Ok(joined); // still a lone shorthand, property or character escape
         }
         Ok(format!("[{}{joined}]", if negated { "^" } else { "" }))
+    }
+
+    /// \h and \v, by what they mean in the source.
+    fn space_shorthand(&mut self, kind: char) -> Result<Shorthand, String> {
+        const HSPACE: &str = "\\t \u{A0}\u{1680}\u{180E}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}";
+        const VSPACE: &str = "\\n\\x0B\\f\\r\u{85}\u{2028}\u{2029}";
+        let negated = kind.is_ascii_uppercase();
+        let keep = Shorthand::Keep(format!("\\{kind}"));
+        let source_means_space = |f: Feature| support(self.from, f) == Some(Support::Supported);
+        match kind.to_ascii_lowercase() {
+            'h' if self.from == "ruby" => {
+                if self.to == "ruby" {
+                    return Ok(keep);
+                }
+                self.rewrite(format!("Ruby's \\{kind} (a hex digit) spelled out for {}", self.to));
+                Ok(Shorthand::Members { members: "0-9A-Fa-f".to_string(), negated })
+            }
+            'h' if source_means_space(Feature::HorizontalSpace) => {
+                if self.supports(Feature::HorizontalSpace) {
+                    return Ok(keep);
+                }
+                self.rewrite(format!("\\{kind} spelled out as horizontal whitespace for {}", self.to));
+                Ok(Shorthand::Members { members: HSPACE.to_string(), negated })
+            }
+            'v' if source_means_space(Feature::VerticalSpace) => {
+                if self.supports(Feature::VerticalSpace) {
+                    return Ok(keep);
+                }
+                self.rewrite(format!("\\{kind} spelled out as vertical whitespace for {}", self.to));
+                Ok(Shorthand::Members { members: VSPACE.to_string(), negated })
+            }
+            'v' if !negated => {
+                // Here \v is the vertical-tab character. Targets that read \v the
+                // same way keep it; the others get \x0B, which means that everywhere.
+                if !self.supports(Feature::VerticalSpace) {
+                    return Ok(keep);
+                }
+                self.rewrite(format!("{}'s \\v (vertical tab) written as \\x0B for {}", self.from, self.to));
+                Ok(Shorthand::Keep("\\x0B".to_string()))
+            }
+            _ => Err(format!("\\{kind} has no portable meaning in {}", self.from)),
+        }
+    }
+
+    /// \R: any line break, with \r\n as one (atomic in PCRE2, Perl, Java, Ruby).
+    fn linebreak(&mut self) -> Result<String, String> {
+        if self.supports(Feature::Linebreak) {
+            return Ok("\\R".to_string());
+        }
+        let breaks = "\\n\\x0B\\f\\r\u{85}\u{2028}\u{2029}";
+        if self.supports(Feature::AtomicGroup) {
+            self.rewrite(format!("\\R spelled out as an atomic group for {}", self.to));
+            return Ok(format!("(?>\\r\\n|[{breaks}])"));
+        }
+        self.warn(format!(
+            "\\R spelled out for {}, which has no atomic groups: it can backtrack into \\r\\n where \\R would not",
+            self.to
+        ));
+        Ok(format!("(?:\\r\\n|[{breaks}])"))
     }
 
     fn shorthand(&mut self, kind: char) -> Result<Shorthand, String> {
@@ -863,6 +1074,73 @@ mod tests {
     #[test]
     fn source_constructs_with_a_different_meaning_are_refused() {
         assert!(translate("\\Aa", "javascript", "pcre2", "").unwrap_err().contains("differently"));
+    }
+
+    #[test]
+    fn space_shorthands_keep_their_meaning() {
+        assert_eq!(t("\\h", "pcre2", "java"), "\\h");
+        assert_eq!(t("a\\hb", "pcre2", "python"), "a[\\t \u{A0}\u{1680}\u{180E}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]b");
+        assert_eq!(t("\\H", "pcre2", "go"), "[^\\t \u{A0}\u{1680}\u{180E}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]");
+        assert_eq!(t("\\h+", "ruby", "pcre2"), "[0-9A-Fa-f]+");
+        assert_eq!(t("\\v", "pcre2", "javascript"), "[\\n\\x0B\\f\\r\u{85}\u{2028}\u{2029}]");
+        assert_eq!(t("\\v", "python", "pcre2"), "\\x0B");
+        assert_eq!(t("\\v", "python", "javascript"), "\\v");
+    }
+
+    #[test]
+    fn linebreak_is_atomic_where_possible() {
+        assert_eq!(t("a\\Rb", "pcre2", "ruby"), "a\\Rb");
+        assert_eq!(t("\\R", "pcre2", "python"), "(?>\\r\\n|[\\n\\x0B\\f\\r\u{85}\u{2028}\u{2029}])");
+        let js = tr("\\R", "pcre2", "javascript", "");
+        assert_eq!(js.pattern, "(?:\\r\\n|[\\n\\x0B\\f\\r\u{85}\u{2028}\u{2029}])");
+        assert!(!js.warnings.is_empty());
+    }
+
+    #[test]
+    fn relative_backreferences_resolve_to_absolute_numbers() {
+        assert_eq!(t("(a)(b)\\g{-1}", "pcre2", "perl"), "(a)(b)\\g{-1}");
+        assert_eq!(t("(a)(b)\\g{-1}", "pcre2", "javascript"), "(a)(b)\\2");
+        assert_eq!(t("(a)(b)\\g{-2}", "pcre2", "python"), "(a)(b)\\1");
+        assert_eq!(t("(a)(b)\\g{-1}", "pcre2", "ruby"), "(a)(b)\\k<-1>");
+        assert_eq!(t("(a)\\k<-1>", "ruby", "java"), "(a)\\1");
+        assert!(translate("(a)\\g{-2}", "pcre2", "java", "").is_err());
+    }
+
+    #[test]
+    fn assertion_conditionals_are_kept_where_supported() {
+        assert_eq!(t("(?(?=a)ab|cd)", "pcre2", ".NET"), "(?(?=a)ab|cd)");
+        assert!(translate("(?(?=a)ab|cd)", "pcre2", "python", "").unwrap_err().contains("assertion"));
+    }
+
+    #[test]
+    fn recursion_uses_each_flavors_spelling() {
+        assert_eq!(t("a(?R)?b", "pcre2", "ruby"), "a\\g<0>?b");
+        assert_eq!(t("a\\g<0>?b", "ruby", "perl"), "a(?R)?b");
+        assert_eq!(t("(a|b(?1)c)", "perl", "ruby"), "(a|b\\g<1>c)");
+        assert_eq!(t("(?<p>a|b\\g<p>c)", "ruby", "pcre2"), "(?<p>a|b(?&p)c)");
+        assert!(translate("a(?R)?b", "pcre2", "java", "").is_err());
+    }
+
+    #[test]
+    fn multiline_anchors_keep_the_sources_line_breaks() {
+        // Java breaks lines at \r too and counts \r\n as one; PCRE2 breaks only at \n.
+        let to_js = tr("^b$", "pcre2", "javascript", "m");
+        assert_eq!(to_js.pattern, "(?:(?<![\\s\\S])|(?<=[\\n])(?=[\\s\\S]))b(?:(?![\\s\\S])|(?=[\\n]))");
+        let from_java = tr("^", "java", "pcre2", "m");
+        assert!(from_java.pattern.contains("(?!(?<=\\r)\\n)"), "{}", from_java.pattern);
+        // Same rules: plain anchors.
+        assert_eq!(tr("^b$", "pcre2", "perl", "m").pattern, "^b$");
+        // No lookarounds in Go: keep its own anchor, with a warning.
+        let go = tr("^b", "javascript", "go", "m");
+        assert_eq!(go.pattern, "^b");
+        assert!(!go.warnings.is_empty());
+    }
+
+    #[test]
+    fn a_shorthand_with_its_negation_stays_every_character() {
+        // Java's \s is ASCII, but [\s\S] is still every character.
+        assert_eq!(t("a[\\s\\S]b", "java", "pcre2"), "a[\\s\\S]b");
+        assert_eq!(t("[\\d\\D]", "javascript", "python"), "[\\d\\D]");
     }
 
     #[test]

@@ -42,6 +42,8 @@ pub fn explain(pattern: &str, flavor: &str, flags: &str) -> Result<Explanation, 
 
     let mut groups = Vec::new();
     collect_groups(&parsed.ast, &mut groups);
+    let mut group_starts = Vec::new();
+    collect_group_starts(&parsed.ast, &mut group_starts);
     let mut explainer = Explainer {
         pattern,
         offsets: utf16_to_byte(pattern),
@@ -50,6 +52,7 @@ pub fn explain(pattern: &str, flavor: &str, flags: &str) -> Result<Explanation, 
         multiline: flags.contains('m'),
         dotall: flags.contains('s'),
         groups,
+        group_starts,
     };
 
     let mut parts = match &parsed.ast.token {
@@ -76,13 +79,36 @@ fn collect_groups(node: &Node, out: &mut Vec<(u32, Option<String>)>) {
         | Token::Group { inner, .. }
         | Token::Lookaround { inner, .. }
         | Token::AtomicGroup(inner) => collect_groups(inner, out),
-        Token::Conditional { yes, no, .. } => {
+        Token::Conditional { assertion, yes, no, .. } => {
+            if let Some(assertion) = assertion {
+                collect_groups(assertion, out);
+            }
             collect_groups(yes, out);
             if let Some(no) = no {
                 collect_groups(no, out);
             }
         }
         Token::Alternation(items) | Token::Concat(items) => items.iter().for_each(|n| collect_groups(n, out)),
+        _ => {}
+    }
+}
+
+fn collect_group_starts(node: &Node, out: &mut Vec<usize>) {
+    match &node.token {
+        Token::CaptureGroup { inner, .. } => {
+            out.push(node.span[0]);
+            collect_group_starts(inner, out);
+        }
+        Token::Quantifier { inner, .. }
+        | Token::Group { inner, .. }
+        | Token::Lookaround { inner, .. }
+        | Token::AtomicGroup(inner) => collect_group_starts(inner, out),
+        Token::Conditional { assertion, yes, no, .. } => {
+            for n in [assertion.as_deref(), Some(&**yes), no.as_deref()].into_iter().flatten() {
+                collect_group_starts(n, out);
+            }
+        }
+        Token::Alternation(items) | Token::Concat(items) => items.iter().for_each(|n| collect_group_starts(n, out)),
         _ => {}
     }
 }
@@ -279,6 +305,7 @@ struct Explainer<'a> {
     multiline: bool,
     dotall: bool,
     groups: Vec<(u32, Option<String>)>,
+    group_starts: Vec<usize>,
 }
 
 impl Explainer<'_> {
@@ -446,17 +473,33 @@ impl Explainer<'_> {
             }
             Token::Backreference { name, .. } => {
                 let name = name.clone().unwrap_or_default();
-                self.leaf(node, format!("the same text that group {} matched", quoted(&name)))
+                let description = match name.strip_prefix('-').and_then(|n| n.parse::<usize>().ok()) {
+                    Some(back) => {
+                        let opened = self.group_starts.iter().filter(|&&s| s < node.span[0]).count();
+                        match opened.checked_sub(back.saturating_sub(1)).filter(|&g| g >= 1) {
+                            Some(group) => format!("the same text that group {group} matched (counting {back} back)"),
+                            None => format!("a relative reference {back} groups back, to a group that does not exist"),
+                        }
+                    }
+                    None => format!("the same text that group {} matched", quoted(&name)),
+                };
+                self.leaf(node, description)
             }
-            Token::Conditional { condition, yes, no } => {
+            Token::Conditional { condition, assertion, yes, no } => {
                 let test = match condition.parse::<u32>() {
                     Ok(n) => format!("group {n} matched"),
-                    Err(_) if condition == "assertion" => "the assertion holds".to_string(),
+                    Err(_) if condition == "assertion" => "this assertion holds".to_string(),
                     Err(_) => format!("group {} matched", quoted(condition.trim_matches(|c| matches!(c, '<' | '>' | '\'')))),
                 };
+                let mut children = Vec::new();
+                if let Some(assertion) = assertion {
+                    let mut test_part = self.node(assertion);
+                    test_part.description = format!("the test: {}", test_part.description);
+                    children.push(test_part);
+                }
                 let mut then = self.node(yes);
                 then.description = format!("then: {}", then.description);
-                let mut children = vec![then];
+                children.push(then);
                 if let Some(no) = no {
                     let mut otherwise = self.node(no);
                     otherwise.description = format!("otherwise: {}", otherwise.description);
@@ -550,13 +593,43 @@ impl Explainer<'_> {
     fn assertion(&self, node: &Node, text: &str) -> Explained {
         let line_based = self.sem.anchors_always_multiline || self.multiline;
         let end_or_newline = "the end of the text, or just before a final newline";
+        let line_note = || {
+            let mut groups: Vec<(&str, bool, Vec<&str>)> = Vec::new();
+            for flavor in FLAVORS {
+                let Some(s) = semantics(flavor) else { continue };
+                match groups.iter_mut().find(|(b, c, _)| *b == s.line_breaks && *c == s.crlf_single_break) {
+                    Some((_, _, members)) => members.push(flavor),
+                    None => groups.push((s.line_breaks, s.crlf_single_break, vec![*flavor])),
+                }
+            }
+            groups.sort_by_key(|(b, _, _)| *b != "\n");
+            let described: Vec<String> = groups
+                .iter()
+                .map(|(breaks, crlf, members)| {
+                    if *breaks == "\n" {
+                        return format!("lines end only at a newline in {}", list(members));
+                    }
+                    let extra: Vec<String> = breaks.chars().filter(|c| *c != '\n').map(char_name).collect();
+                    let crlf = if *crlf { ", and \\r\\n counts as one break" } else { "" };
+                    let verb = if members.len() == 1 { "also ends" } else { "also end" };
+                    format!("{} {verb} lines at {}{crlf}", list(members), join_and(&extra))
+                })
+                .collect();
+            format!("^ and $ under m: {}", described.join("; "))
+        };
         let (description, note) = match text {
-            "^" if line_based => ("the start of a line".to_string(), None),
+            "^" if line_based => {
+                let after: Vec<String> = self.sem.line_breaks.chars().map(char_name).collect();
+                (format!("the start of a line (after {})", join_or(&after)), Some(line_note()))
+            }
             "^" => (
                 "the start of the text".to_string(),
                 Some("^: ruby's ^ also matches after every line break".to_string()),
             ),
-            "$" if line_based => ("the end of a line".to_string(), None),
+            "$" if line_based => {
+                let before: Vec<String> = self.sem.line_breaks.chars().map(char_name).collect();
+                (format!("the end of a line (before {})", join_or(&before)), Some(line_note()))
+            }
             "$" => {
                 let description = if self.sem.dollar_before_final_newline { end_or_newline } else { "the very end of the text" };
                 let before = flavors_where(|s| s.dollar_before_final_newline && !s.anchors_always_multiline);
@@ -641,9 +714,16 @@ impl Explainer<'_> {
             "\\W" => return "a character that is not a word character".to_string(),
             "\\s" => return "whitespace".to_string(),
             "\\S" => return "a character that is not whitespace".to_string(),
-            "\\h" => return "horizontal whitespace".to_string(),
-            "\\v" => return "vertical whitespace".to_string(),
-            "\\R" => return "a line break".to_string(),
+            "\\h" if self.flavor == "ruby" => return "a hexadecimal digit (Ruby's \\h)".to_string(),
+            "\\H" if self.flavor == "ruby" => return "a character that is not a hexadecimal digit".to_string(),
+            "\\h" => return "horizontal whitespace (space, tab and Unicode spaces)".to_string(),
+            "\\H" => return "a character that is not horizontal whitespace".to_string(),
+            "\\v" if support(self.flavor, Feature::VerticalSpace) != Some(Support::Supported) => {
+                return "the vertical-tab character (U+000B)".to_string()
+            }
+            "\\v" => return "vertical whitespace (a line-break character)".to_string(),
+            "\\V" => return "a character that is not vertical whitespace".to_string(),
+            "\\R" => return "a line break: \\r\\n, or any single line-break character".to_string(),
             _ => {}
         }
         if let Some(rest) = item.strip_prefix("\\p").or_else(|| item.strip_prefix("\\P")) {
@@ -728,7 +808,7 @@ mod tests {
     fn anchors_are_described_in_the_flavors_own_terms() {
         assert_eq!(parts("a$", "go")[1].description, "the very end of the text");
         assert_eq!(parts("a$", "pcre2")[1].description, "the end of the text, or just before a final newline");
-        assert_eq!(parts("^a", "ruby")[0].description, "the start of a line");
+        assert_eq!(parts("^a", "ruby")[0].description, "the start of a line (after a newline)");
         assert_eq!(parts("a\\Z", "python")[1].description, "the very end of the text");
         assert!(parts("\\Aa", "javascript")[0].description.contains("javascript reads it differently"));
     }
@@ -759,6 +839,19 @@ mod tests {
         assert_eq!(p[0].span, [0, 2]);
         assert_eq!(p[1].text, "(a)");
         assert_eq!(p[1].span, [2, 5]);
+    }
+
+    #[test]
+    fn new_constructs_are_described_in_the_flavors_terms() {
+        assert_eq!(parts("\\h", "ruby")[0].description, "a hexadecimal digit (Ruby's \\h)");
+        assert!(parts("\\h", "pcre2")[0].description.starts_with("horizontal whitespace"));
+        assert_eq!(parts("\\v", "python")[0].description, "the vertical-tab character (U+000B)");
+        assert_eq!(parts("(a)(b)\\g{-1}", "pcre2")[2].description, "the same text that group 2 matched (counting 1 back)");
+        let conditional = &parts("(?(?=a)ab|cd)", "pcre2")[0];
+        assert_eq!(conditional.children[0].description, "the test: followed by (lookahead, not part of the match):");
+        let m = explain("^a", "javascript", "m").unwrap().parts;
+        assert!(m[0].description.contains("a carriage return"), "{}", m[0].description);
+        assert!(m[0].notes.iter().any(|n| n.contains("\\r\\n counts as one break")), "{:?}", m[0].notes);
     }
 
     #[test]

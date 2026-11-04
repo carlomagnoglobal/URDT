@@ -43,6 +43,21 @@ const CONSTRUCTS = [
   { name: 'lookbehind', source: 'pcre2', pattern: '(?<=a)b', targets: ['ab', 'cb'] },
   { name: '\\K', source: 'pcre2', pattern: 'a\\Kb', targets: ['ab'] },
   { name: 'conditional', source: 'pcre2', pattern: '(a)?(?(1)b|c)', targets: ['ab', 'c'] },
+  // Phase 7: the gaps that used to pass through or be refused.
+  { name: '\\h (horizontal space)', source: 'pcre2', pattern: 'a\\hb', targets: ['a b', 'a\tb', 'a\u00a0b', 'a\nb'] },
+  { name: "Ruby's \\h (hex digit)", source: 'ruby', pattern: '\\h+', targets: ['xaF9g'] },
+  { name: '\\v (vertical space)', source: 'pcre2', pattern: 'a\\vb', targets: ['a\nb', 'a\u000bb', 'a b'] },
+  { name: '\\v (vertical tab)', source: 'python', pattern: 'a\\vb', targets: ['a\u000bb', 'a\nb'] },
+  { name: '\\R', source: 'pcre2', pattern: 'a\\Rb', targets: ['a\r\nb', 'a\nb', 'a\rb', 'ab'] },
+  { name: 'relative backreference', source: 'pcre2', pattern: '(a)(b)\\g{-1}', targets: ['abb', 'aba'] },
+  { name: "Ruby's relative backreference", source: 'ruby', pattern: '(a)(b)\\k<-1>', targets: ['abb', 'aba'] },
+  { name: 'assertion conditional', source: 'pcre2', pattern: '(?(?=a)ab|cd)', targets: ['ab', 'cd', 'ad'] },
+  { name: 'recursion', source: 'pcre2', pattern: 'a(?R)?b', targets: ['aabb', 'ab', 'aab'] },
+  { name: 'Ruby subroutine call', source: 'ruby', pattern: '(a|b\\g<1>c)', targets: ['bbacc', 'bac'] },
+  { name: 'line anchors under m with other breaks', source: 'pcre2', pattern: '^b$', flags: 'm', targets: ['a\rb\rc', 'a\nb\nc', 'a\u2028b', 'b\n'] },
+  { name: 'JavaScript line anchors under m', source: 'javascript', pattern: '^b$', flags: 'm', targets: ['a\rb\rc', 'a\u2028b\u2028'] },
+  { name: 'Java line anchors under m', source: 'java', pattern: '^b$', flags: 'm', targets: ['a\r\nb\r\nc', 'a\u0085b'] },
+  { name: '^ after a final line break', source: 'python', pattern: '^', flags: 'm', targets: ['a\n'] },
 ];
 
 async function run(flavor, pattern, flags, targets) {
@@ -108,6 +123,16 @@ const MUST_TRANSLATE = [
   ['mixed group numbering', 'pcre2', '.NET', '(?<n>a)(b)\\1'],
   ['comment group', 'pcre2', 'javascript', 'ab'],
   ['\\Q…\\E', 'pcre2', 'python', 'a\\.b'],
+  ['\\h (horizontal space)', 'pcre2', 'python', 'a[\\t \u00A0\u1680\u180E\u2000-\u200A\u202F\u205F\u3000]b'],
+  ["Ruby's \\h (hex digit)", 'ruby', 'pcre2', '[0-9A-Fa-f]+'],
+  ['\\v (vertical tab)', 'python', 'pcre2', 'a\\x0Bb'],
+  ['\\R', 'pcre2', 'python', 'a(?>\\r\\n|[\\n\\x0B\\f\\r\u0085\u2028\u2029])b'],
+  ['relative backreference', 'pcre2', 'javascript', '(a)(b)\\2'],
+  ["Ruby's relative backreference", 'ruby', 'java', '(a)(b)\\2'],
+  ['assertion conditional', 'pcre2', '.NET', '(?(?=a)ab|cd)'],
+  ['recursion', 'pcre2', 'ruby', 'a\\g<0>?b'],
+  ['Ruby subroutine call', 'ruby', 'perl', '(a|b(?1)c)'],
+  ['line anchors under m with other breaks', 'pcre2', 'javascript', '(?:(?<![\\s\\S])|(?<=[\\n])(?=[\\s\\S]))b(?:(?![\\s\\S])|(?=[\\n]))'],
 ];
 
 const MUST_REFUSE = [
@@ -117,6 +142,8 @@ const MUST_REFUSE = [
   ['\\K', 'pcre2', 'python'],
   ['inline flag', 'pcre2', 'javascript'],
   ['\\A', 'pcre2', 'javascript', 'm'],
+  ['assertion conditional', 'pcre2', 'python'],
+  ['recursion', 'pcre2', 'java'],
 ];
 
 test('the promised rewrites happen, and translate faithfully', async () => {
