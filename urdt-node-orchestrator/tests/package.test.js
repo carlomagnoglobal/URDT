@@ -10,7 +10,7 @@ const run = (args, env = {}) => execFileSync(process.execPath, args, { cwd, enco
 
 test('the public API exports everything the declarations promise', () => {
   const expected = [
-    'FLAG_SUPPORT', 'FLAVORS', 'MATCH_TIMEOUT_MS', 'buildEngines', 'doctor', 'explainPattern', 'handleRequest',
+    'FLAG_SUPPORT', 'FLAVORS', 'MATCH_TIMEOUT_MS', 'buildEngines', 'codeSnippet', 'doctor', 'explainPattern', 'handleRequest',
     'handleRequests', 'normalizeRequest', 'renderDoctor', 'renderExplanation', 'runAllFlavors', 'runEngine',
     'startServer', 'stopHelpers', 'translatePattern', 'validateAllFlavors', 'validatePattern',
   ];

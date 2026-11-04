@@ -228,3 +228,6 @@ export interface PlaygroundServer {
 }
 /** Start the playground. `port: 0` picks a free port. Listens on 127.0.0.1 unless `host` says otherwise. */
 export declare function startServer(options?: { port?: number; host?: string }): Promise<PlaygroundServer>;
+
+/** "Copy as code": a snippet that finds every match in a variable named `text`, in `flavor`'s language. */
+export declare function codeSnippet(flavor: Flavor, pattern: string, flags?: string): { language: string; code: string } | null;

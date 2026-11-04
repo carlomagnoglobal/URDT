@@ -2,7 +2,7 @@
 // real usage, and that misuse is a type error.
 import {
   FLAVORS, runEngine, runAllFlavors, validatePattern, translatePattern,
-  explainPattern, renderExplanation, handleRequest, doctor, renderDoctor, buildEngines, startServer,
+  explainPattern, renderExplanation, handleRequest, doctor, renderDoctor, buildEngines, startServer, codeSnippet,
   type Flavor, type URDTResponse, type Translation,
 } from '@urdt/core';
 
@@ -32,7 +32,7 @@ async function usage(): Promise<void> {
   console.log(renderDoctor(await doctor()), buildEngines({ only: ['go'] })[0]?.status, year, where);
   const { url, server } = await startServer({ port: 0 });
   server.close();
-  console.log(url.toUpperCase());
+  console.log(url.toUpperCase(), codeSnippet('python', '\\d+', 'i')?.code.length);
 
   // @ts-expect-error: not a flavor
   await runEngine('cobol', { pattern: 'a', target: 'a' });

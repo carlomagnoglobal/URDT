@@ -94,6 +94,10 @@ code, .code { font-family: var(--mono); font-size: 13px; }
 .text mark.alt { background: var(--hit-alt); }
 .text mark.empty { display: inline-block; width: 2px; height: 1.1em; vertical-align: text-bottom; background: var(--warn); }
 .groups { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.actions { display: flex; gap: 6px; align-items: center; }
+.actions button { font-size: 12px; padding: 3px 9px; }
+.actions .copied { color: var(--ok); font-size: 12px; }
+.snippet { margin: 0; font: 12px/1.55 var(--mono); white-space: pre; overflow: auto; background: var(--bg); border-radius: 8px; padding: 8px 10px; max-height: 260px; }
 .groups code { color: var(--ink); }
 .caret { font: 13px/1.5 var(--mono); white-space: pre; overflow-x: auto; background: var(--bg); border-radius: 8px; padding: 6px 8px; }
 .caret .at { color: var(--bad); }
@@ -165,6 +169,8 @@ footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
 </main>
 
 <script type="module">
+import { codeSnippet } from '/snippets.js';
+
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
   const node = document.createElement(tag);
@@ -334,8 +340,36 @@ function card(r, source, sourcePattern) {
     parts.push(highlighted($('target').value, r.matches));
     const groups = groupLines(r.matches, sourcePattern);
     if (groups) parts.push(groups);
+    parts.push(...snippetParts(r));
   }
   return el('article', { class: `card${r.flavor === state.source ? ' source' : ''}` }, parts);
+}
+
+// "Copy as code": the pattern as this flavor runs it, in its own language.
+function snippetParts(r) {
+  const snippet = codeSnippet(r.flavor, r.pattern, r.flags ?? '');
+  if (!snippet) return [];
+  const code = el('pre', { class: 'snippet', text: snippet.code });
+  code.hidden = true;
+  const status = el('span', { class: 'copied', 'aria-live': 'polite' });
+  const copy = el('button', { class: 'ghost', type: 'button', text: `Copy as ${snippet.language}` });
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(snippet.code);
+      status.textContent = 'Copied';
+    } catch {
+      code.hidden = false; // no clipboard access: show it to copy by hand
+      status.textContent = 'Select and copy below';
+    }
+    setTimeout(() => { status.textContent = ''; }, 1800);
+  });
+  const show = el('button', { class: 'ghost', type: 'button', text: 'Show code', 'aria-expanded': 'false' });
+  show.addEventListener('click', () => {
+    code.hidden = !code.hidden;
+    show.textContent = code.hidden ? 'Show code' : 'Hide code';
+    show.setAttribute('aria-expanded', String(!code.hidden));
+  });
+  return [el('div', { class: 'actions' }, copy, show, status), code];
 }
 
 const describe = (note) => (typeof note === 'string' ? note : note.message ?? note.description ?? JSON.stringify(note));
