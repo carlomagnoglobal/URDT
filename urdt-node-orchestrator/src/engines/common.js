@@ -2,13 +2,14 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-export const FLAVORS = Object.freeze(['javascript', 'pcre2', 'python', '.NET']);
+export const FLAVORS = Object.freeze(['javascript', 'pcre2', 'perl', 'python', '.NET']);
 
 // Canonical flags are i (ignore case), m (multiline), s (dot matches newline), x (extended).
 // JavaScript has no extended mode, so x is rejected for it rather than silently ignored.
 export const FLAG_SUPPORT = Object.freeze({
   javascript: new Set(['i', 'm', 's']),
   pcre2: new Set(['i', 'm', 's', 'x']),
+  perl: new Set(['i', 'm', 's', 'x']),
   python: new Set(['i', 'm', 's', 'x']),
   '.NET': new Set(['i', 'm', 's', 'x']),
 });

@@ -8,12 +8,19 @@ import { runHelper } from './subprocess.js';
 import { transpile_pattern } from '../../native/urdt-wasm/urdt_core_rs.js';
 
 const PYTHON = process.env.URDT_PYTHON ?? 'python3';
+const PERL = process.env.URDT_PERL ?? 'perl';
 const PCRE2_BIN = path.join(ENGINE_DIR, 'pcre2', 'target', 'release', 'urdt-pcre2');
 const DOTNET_DLL = path.join(ENGINE_DIR, 'dotnet', 'bin', 'urdt-dotnet.dll');
 
 const ENGINES = {
   javascript: ({ pattern, flags, target }) => runJavaScript(pattern, flags, target),
   pcre2: (req) => runHelper({ flavor: 'pcre2', command: PCRE2_BIN, args: [], ...req }),
+  perl: (req) => runHelper({
+    flavor: 'perl',
+    command: PERL,
+    args: [path.join(ENGINE_DIR, 'perl', 'urdt_match.pl')],
+    ...req,
+  }),
   python: (req) => runHelper({
     flavor: 'python',
     command: PYTHON,

@@ -47,6 +47,17 @@ test('a pattern a flavor cannot express is reported, not guessed', async () => {
   assert.match(js.reason, /not supported by javascript/);
 });
 
+test('Perl-only syntax works in Perl and is reported by JavaScript', async () => {
+  const perl = await runEngine('perl', { pattern: 'a\\Kb', target: 'ab' });
+  assert.equal(perl.isValid, true);
+  assert.deepEqual(values(perl), ['b']);
+  assert.deepEqual(indexes(perl), [1]);
+  // JavaScript reads \K as a literal K (Annex B), so the same pattern is valid but matches nothing.
+  const js = await runEngine('javascript', { pattern: 'a\\Kb', target: 'ab' });
+  assert.equal(js.isValid, true);
+  assert.deepEqual(values(js), []);
+});
+
 test('native syntax of one flavor is rejected by another, as it would be', async () => {
   const r = await runEngine('python', { pattern: '(?<y>a)', target: 'a' });
   assert.equal(r.isValid, false);

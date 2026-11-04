@@ -95,6 +95,12 @@ if ! command -v dotnet &> /dev/null; then
     sudo apt-get update -y && sudo apt-get install -y dotnet-sdk-8.0
 fi
 
+# --- Step 5c: Perl runtime for the Perl engine (core modules JSON::PP and Encode) ---
+if ! perl -MJSON::PP -MEncode -e 1 &> /dev/null; then
+    info "Installing Perl runtime..."
+    sudo apt-get update -y && sudo apt-get install -y perl
+fi
+
 # --- Step 6: Scaffold Essential Subsystem Manifests if missing ---
 if [ ! -f "urdt-core-rs/Cargo.toml" ]; then
     info "Creating default minimal Cargo.toml for compilation target..."
