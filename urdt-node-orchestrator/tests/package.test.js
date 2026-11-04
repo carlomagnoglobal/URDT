@@ -25,8 +25,8 @@ test('the packed tarball ships sources and the WASM core, never build outputs or
     'src/index.js', 'src/cli.js', 'types/index.d.ts', 'LICENSE', 'README.md',
     'native/urdt-wasm/urdt_core_rs.js', 'native/urdt-wasm/urdt_core_rs_bg.wasm', 'native/urdt-wasm/package.json',
     'engines/python/urdt_match.py', 'engines/java/UrdtMatch.java',
-    // PCRE2 ships prebuilt as WebAssembly, so it works with nothing but Node.
-    'engines/pcre2/run-wasi.mjs', 'engines/pcre2/urdt-pcre2.wasm',
+    // PCRE2 and Go ship prebuilt as WebAssembly, so they work with nothing but Node.
+    'engines/run-wasi.mjs', 'engines/pcre2/urdt-pcre2.wasm', 'engines/go/urdt-go.wasm',
   ]) {
     assert.ok(files.includes(required), `missing from package: ${required}`);
   }

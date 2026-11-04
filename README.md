@@ -19,7 +19,7 @@ node urdt-node-orchestrator/src/cli.js -p '(?<y>\d{4})-(?<m>\d{2})' -t 'Released
 | `.NET` | `System.Text.RegularExpressions` (.NET 8) | C# helper | `i m s x` | |
 | `java` | `java.util.regex` (Java 21) | Java helper | `i m s x` | |
 | `ruby` | Onigmo | Ruby helper | `i s x` | `^` and `$` are always line-based, so `m` is rejected |
-| `go` | RE2 (`regexp`) | Go helper | `i m s` | Linear time. No backreferences, lookarounds or `x` |
+| `go` | RE2 (`regexp`, Go 1.24) | WebAssembly, run by Node | `i m s` | Linear time. No backreferences, lookarounds or `x` |
 | `rust` | `regex` crate | WASM, in-process | `i m s x` | Linear time. No backreferences or lookarounds |
 
 Flags are canonical letters: `i` ignore case, `m` multiline anchors, `s` dot
@@ -67,7 +67,8 @@ WebAssembly, the watchdog usually comes first.
 | `java` | input wrapper that checks the deadline | keeps running |
 | `ruby` | `Regexp` `timeout:` | keeps running |
 | `perl`, `python` | watchdog kill (their engines can't be interrupted) | restarted on the next call |
-| `go`, `rust` | not needed: linear time | — |
+| `go` | the watchdog, only on very long texts: linear time, but as WebAssembly about 35 ms per 100,000 characters | restarted on the next call |
+| `rust` | not needed: linear time | — |
 
 Helpers start once and are reused. Startup has its own budget and never counts
 against the match budget. A warm helper typically answers in a few
@@ -172,7 +173,7 @@ accepts the syntax but reads it differently. For example, JavaScript reads
 | `unicode_property` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `vertical_space` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ |
 
-Measured on Node 22, PCRE2 10.42, Perl 5.38, Python 3.13, .NET 8, Java 21,
+Measured on Node 22, PCRE2 10.45, Perl 5.38, Python 3.13, .NET 8, Java 21,
 Ruby 3.3, Go 1.24 and Rust `regex` 1.x. Other versions can differ: for
 example, Python 3.14 adds `\z`.
 
@@ -310,30 +311,33 @@ system's 10.42 and the bundled 10.45 match differently. For example,
 `\p{Lu}+` with `i` matches all of `aÉb` in 10.43 and later, but only `É`
 before that.
 
+Go is built the same way (`GOOS=wasip1`), so its `regexp` is the Go version it
+was built with, on every machine.
+
 ### As an npm package
 
 `urdt-node-orchestrator` is the `@urdt/core` package. It ships the built WASM
-core, PCRE2 prebuilt as WebAssembly, the other engine helpers' sources and
+core, PCRE2 and Go prebuilt as WebAssembly, the other engine helpers' sources and
 TypeScript declarations.
 
 ```bash
 npm install @urdt/core     # or: npm pack in urdt-node-orchestrator, then install the .tgz
 npx urdt doctor            # which flavors are ready, and how to fix the rest
-npx urdt build-engines     # build the .NET, Java and Go helpers
+npx urdt build-engines     # build the .NET and Java helpers
 ```
 
 | Flavors | What they need |
 |---|---|
-| JavaScript, Rust, PCRE2 | nothing but Node: Rust and PCRE2 are bundled WebAssembly |
+| JavaScript, Rust, PCRE2, Go | nothing but Node: Rust, PCRE2 and Go are bundled WebAssembly |
 | Python, Perl, Ruby | their runtime (Python 3, Perl 5, Ruby 3.2+) |
-| .NET, Java, Go | a one-time `urdt build-engines`, with their toolchain installed |
+| .NET, Java | a one-time `urdt build-engines`, with their toolchain installed |
 
 `urdt doctor` checks each flavor by running a real match on it:
 
 ```
 ✓ python      ready      Python 3.13.18 · answered in 0.512 ms
-✗ go          not built  the engine helper has not been built
-              → run `urdt build-engines` (needs Go 1.22 or newer)
+✗ java        not built  the engine helper has not been built
+              → run `urdt build-engines` (needs JDK 20 or newer)
 ```
 
 `npm pack` refuses to run without the built WASM core (`scripts/prepack.js`).
@@ -364,7 +368,7 @@ node src/cli.js -p '(?P<w>ab)(?P=w)' -t 'xababx' -F all -s python
 | `--verbose` | Also print the breakdown to stderr; stdout stays JSON |
 | `--timeout` | Match time budget per flavor, in milliseconds (default `200`) |
 | `doctor [--json]` | Subcommand: which flavors are ready here, and how to fix the rest |
-| `build-engines [--strict]` | Subcommand: build the .NET, Java and Go helpers (and PCRE2, which also ships prebuilt) |
+| `build-engines [--strict] [--only …]` | Subcommand: build the .NET and Java helpers, and PCRE2 and Go, which also ship prebuilt. `--only pcre2,go` builds just those |
 | `--request <file>` | Read a JSON request, or an array of them, from a file (`-` for stdin) |
 
 ### JSON requests

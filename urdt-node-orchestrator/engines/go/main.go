@@ -1,4 +1,6 @@
 // Go (RE2, package regexp) engine for URDT, run as a persistent helper.
+// Built as WebAssembly (GOOS=wasip1) and run by Node through WASI
+// (engines/run-wasi.mjs), so every machine runs the same Go regexp.
 //
 // Protocol: writes {"ready":true} once started, then reads one JSON request per
 // line on stdin and writes one JSON reply per line on stdout:
@@ -14,7 +16,9 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
+	"syscall"
 	"unicode/utf16"
 )
 
@@ -96,6 +100,10 @@ func handle(req request) reply {
 }
 
 func main() {
+	// Go's wasip1 runtime marks stdin nonblocking at startup. Under Node's WASI
+	// a read with nothing waiting then looks like end of input, and the helper
+	// would exit between requests. Blocking reads wait for the next line.
+	syscall.SetNonblock(0, false)
 	in := bufio.NewReader(os.Stdin)
 	out := bufio.NewWriter(os.Stdout)
 	write := func(v any) {
@@ -105,7 +113,8 @@ func main() {
 		out.Flush()
 	}
 
-	write(map[string]bool{"ready": true})
+	// The Go version decides regexp behavior, so name it (runtime.Version, e.g. go1.24.7).
+	write(map[string]any{"ready": true, "version": "Go " + strings.TrimPrefix(runtime.Version(), "go")})
 	for {
 		// ReadString has no line-length limit, unlike bufio.Scanner.
 		line, err := in.ReadString('\n')
