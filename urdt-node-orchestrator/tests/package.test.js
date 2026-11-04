@@ -12,7 +12,7 @@ test('the public API exports everything the declarations promise', () => {
   const expected = [
     'FLAG_SUPPORT', 'FLAVORS', 'MATCH_TIMEOUT_MS', 'buildEngines', 'doctor', 'explainPattern', 'handleRequest',
     'handleRequests', 'normalizeRequest', 'renderDoctor', 'renderExplanation', 'runAllFlavors', 'runEngine',
-    'stopHelpers', 'translatePattern', 'validateAllFlavors', 'validatePattern',
+    'startServer', 'stopHelpers', 'translatePattern', 'validateAllFlavors', 'validatePattern',
   ];
   assert.deepEqual(Object.keys(urdt).sort(), expected);
 });
@@ -22,7 +22,7 @@ test('the packed tarball ships sources and the WASM core, never build outputs or
   const [pack] = JSON.parse(execFileSync(npm, ['pack', '--dry-run', '--json'], { cwd, encoding: 'utf8' }));
   const files = pack.files.map((f) => f.path);
   for (const required of [
-    'src/index.js', 'src/cli.js', 'types/index.d.ts', 'LICENSE', 'README.md',
+    'src/index.js', 'src/cli.js', 'src/serve.js', 'src/playground/index.html', 'types/index.d.ts', 'LICENSE', 'README.md',
     'native/urdt-wasm/urdt_core_rs.js', 'native/urdt-wasm/urdt_core_rs_bg.wasm', 'native/urdt-wasm/package.json',
     'engines/python/urdt_match.py', 'engines/java/UrdtMatch.java',
     // PCRE2 and Go ship prebuilt as WebAssembly, so they work with nothing but Node.

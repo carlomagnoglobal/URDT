@@ -212,3 +212,13 @@ export interface BuildResult {
 
 /** Build the PCRE2, .NET, Java and Go helpers with the toolchains available. */
 export declare function buildEngines(options?: { only?: Flavor[]; log?: (line: string) => void }): BuildResult[];
+
+/** The playground: a local web page that runs a pattern on every flavor (`urdt serve`). */
+export interface PlaygroundServer {
+  /** The node:http server; close() stops it. */
+  server: { close(callback?: (err?: Error) => void): unknown; address(): unknown };
+  /** e.g. http://127.0.0.1:4870/ */
+  url: string;
+}
+/** Start the playground. `port: 0` picks a free port. Listens on 127.0.0.1 unless `host` says otherwise. */
+export declare function startServer(options?: { port?: number; host?: string }): Promise<PlaygroundServer>;
