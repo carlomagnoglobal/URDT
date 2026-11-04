@@ -1,0 +1,10 @@
+{
+  "name": "@urdt/core",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "src/index.js",
+  "dependencies": {
+    "commander": "^11.1.0",
+    "picocolors": "^1.0.0"
+  }
+}

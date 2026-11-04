@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+
+# ==============================================================================
+# PROJECT URDT (Universal Regex Designer & Tester) - SETUP & COMPILATION SCRIPT
+# Target: Claude Code Cloud Environment (Ubuntu/Debian-based runtime assumed)
+# ==============================================================================
+
+set -euo pipefail
+IFS=$'\n\t'
+
+# --- Configuration & Colors ---
+NODE_MAJOR="20"
+RUST_VERSION="stable"
+export TERM=xterm-256color
+
+# Make cargo-installed binaries visible to this script
+export PATH="$HOME/.cargo/bin:$PATH"
+
+info()    { echo -e "\033[1;34m[INFO]\033[0m $*"; }
+success() { echo -e "\033[1;32m[SUCCESS]\033[0m $*"; }
+warn()    { echo -e "\033[1;33m[WARNING]\033[0m $*"; }
+
+fail() {
+    echo -e "\033[1;31m[ERROR]\033[0m $*"
+    echo -e "\033[1;31mSetup failed. Check the output logs above.\033[0m"
+    exit 1
+}
+
+trap 'fail "Unexpected error on line $LINENO"' ERR
+
+# --- Step 1: Initialize Project Directories ---
+info "Setting up project directory structures..."
+mkdir -p urdt-core-rs/src
+mkdir -p urdt-node-orchestrator/src
+mkdir -p urdt-node-orchestrator/native
+
+# --- Step 2: System Dependencies ---
+info "Verifying system tools (curl, make, build-essential)..."
+if ! command -v curl &> /dev/null || ! command -v make &> /dev/null; then
+    warn "Missing system packages. Attempting to install..."
+    sudo apt-get update -y && sudo apt-get install -y curl build-essential libssl-dev pkg-config
+fi
+
+# --- Step 3: Node.js (any v20+ satisfies the spec: ^20.0.0) ---
+info "Checking Node.js runtime (requires v${NODE_MAJOR}+)..."
+if command -v node &> /dev/null && [[ "$(node -v | sed 's/^v//' | cut -d. -f1)" -ge "$NODE_MAJOR" ]]; then
+    success "Node.js $(node -v) is already installed."
+else
+    info "Installing Node.js ${NODE_MAJOR}.x via NodeSource..."
+    curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | sudo -E bash -
+    sudo apt-get install -y nodejs
+fi
+
+# --- Step 4: Rust Toolchain ---
+info "Configuring Rust compilation framework..."
+if command -v rustc &> /dev/null && command -v cargo &> /dev/null; then
+    success "Rust $(rustc --version | awk '{print $2}') is already installed."
+else
+    info "Installing Rust toolchain (${RUST_VERSION})..."
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${RUST_VERSION}"
+    # shellcheck disable=SC1091
+    source "$HOME/.cargo/env"
+fi
+
+# --- Step 5: wasm-pack ---
+info "Verifying WebAssembly compilation toolchain (wasm-pack)..."
+if ! command -v wasm-pack &> /dev/null; then
+    info "Installing wasm-pack..."
+    if ! curl -fsSL https://rustwasm.github.io/wasm-pack/installer/init.sh | sh; then
+        warn "Official installer unreachable; falling back to cargo install."
+        cargo install wasm-pack --locked
+    fi
+fi
+
+# --- Step 6: Scaffold Essential Subsystem Manifests if missing ---
+if [ ! -f "urdt-core-rs/Cargo.toml" ]; then
+    info "Creating default minimal Cargo.toml for compilation target..."
+    cat << 'EOF' > urdt-core-rs/Cargo.toml
+[package]
+name = "urdt-core-rs"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+regex = "1.10"
+regex-syntax = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+wasm-bindgen = "0.2"
+
+# wasm-opt downloads binaryen from GitHub, which is blocked in this sandbox.
+# Re-enable (remove this section) once binaryen is available to the build.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+EOF
+fi
+
+if [ ! -f "urdt-core-rs/src/lib.rs" ]; then
+    cat << 'EOF' > urdt-core-rs/src/lib.rs
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn compile_and_validate(pattern: &str, _flavor: &str) -> String {
+    let escaped = pattern.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("{{\"isValid\": true, \"pattern\": \"{}\"}}", escaped)
+}
+EOF
+fi
+
+if [ ! -f "urdt-node-orchestrator/package.json" ]; then
+    info "Creating boilerplate package.json for project layout..."
+    cat << 'EOF' > urdt-node-orchestrator/package.json
+{
+  "name": "@urdt/core",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "src/index.js",
+  "dependencies": {
+    "commander": "^11.1.0",
+    "picocolors": "^1.0.0"
+  }
+}
+EOF
+fi
+
+# --- Step 7: Compile Rust to WebAssembly ---
+info "Compiling Rust component into WebAssembly artifact..."
+(
+    cd urdt-core-rs
+    wasm-pack build --target nodejs --out-dir ../urdt-node-orchestrator/native/urdt-wasm
+)
+success "Rust engine compilation complete. WASM generated inside package workspace."
+
+# --- Step 8: Node packages ---
+info "Resolving Node.js environment packages..."
+(
+    cd urdt-node-orchestrator
+    npm install
+
+    mkdir -p src
+    if [ ! -f "src/index.js" ]; then
+        cat << 'EOF' > src/index.js
+import { compile_and_validate } from '../native/urdt-wasm/urdt_core_rs.js';
+import pc from 'picocolors';
+
+console.log(pc.cyan('\n[URDT System Diagnostic Active]'));
+const result = compile_and_validate('^[A-Z]+$', 'javascript');
+console.log(pc.green('WASM Subsystem Hook Success! Raw Output:'), result);
+EOF
+    fi
+
+    # --- Step 9: Sanity check ---
+    info "Running subsystem sanity verification harness..."
+    node src/index.js
+)
+
+success "Project URDT setup complete."
