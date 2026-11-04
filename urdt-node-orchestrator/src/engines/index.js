@@ -5,7 +5,7 @@ import path from 'node:path';
 import { ENGINE_DIR, FLAVORS, checkFlags, failure } from './common.js';
 import { runJavaScript } from './javascript.js';
 import { runHelper } from './subprocess.js';
-import { transpile_pattern, match_pattern } from '../../native/urdt-wasm/urdt_core_rs.js';
+import { transpile_pattern, match_pattern, analyze_pattern } from '../../native/urdt-wasm/urdt_core_rs.js';
 import { unifiedResult } from './common.js';
 
 const PYTHON = process.env.URDT_PYTHON ?? 'python3';
@@ -69,25 +69,66 @@ export function runEngine(flavor, { pattern, flags = '', target }) {
  * Flavors the pattern cannot be translated into are reported as skipped, not guessed.
  */
 export async function runAllFlavors({ pattern, source, flags = '', target }) {
-  if (!FLAVORS.includes(source)) {
-    throw new Error(`unknown source flavor '${source}'`);
-  }
-
-  const plans = FLAVORS.map((flavor) => {
-    if (flavor === source) return { flavor, pattern };
-    const translated = JSON.parse(transpile_pattern(pattern, source, flavor));
-    return translated.ok
-      ? { flavor, pattern: translated.pattern }
-      : { flavor, skipped: translated.error };
-  });
-
-  const results = await Promise.all(plans.map(async (plan) => {
+  const results = await Promise.all(planTranslations(pattern, source).map(async (plan) => {
     if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
     const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags, target });
     return { ...result, pattern: plan.pattern };
   }));
 
   return { source, pattern, results, consensus: consensus(results) };
+}
+
+/**
+ * Validate `pattern`, written in `flavor`'s syntax.
+ * The flavor's real engine decides `isValid` and `error`. The Rust core adds the
+ * AST, the syntax features used, and warnings that point at the exact span a
+ * flavor rejects or reads differently. `coreAgrees` reports whether the static
+ * check reached the same verdict as the engine.
+ */
+export async function validatePattern(flavor, { pattern, flags = '' }) {
+  const engine = await runEngine(flavor, { pattern, flags, target: '' });
+  if (!FLAVORS.includes(flavor)) return engine;
+  const core = JSON.parse(analyze_pattern(pattern, flavor, flags));
+  return {
+    flavor,
+    isValid: engine.isValid,
+    error: engine.error,
+    ast: core.ast,
+    features: core.features,
+    warnings: core.warnings,
+    coreAgrees: core.isValid === engine.isValid,
+    metrics: engine.metrics,
+  };
+}
+
+/** Translate `pattern` from `source` into every flavor and validate each. */
+export async function validateAllFlavors({ pattern, source, flags = '' }) {
+  const results = await Promise.all(planTranslations(pattern, source).map(async (plan) => {
+    if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
+    const result = await validatePattern(plan.flavor, { pattern: plan.pattern, flags });
+    return { ...result, pattern: plan.pattern };
+  }));
+  const ran = results.filter((r) => !r.skipped);
+  return {
+    source,
+    pattern,
+    results,
+    validIn: ran.filter((r) => r.isValid).map((r) => r.flavor),
+    invalidIn: ran.filter((r) => !r.isValid).map((r) => r.flavor),
+  };
+}
+
+function planTranslations(pattern, source) {
+  if (!FLAVORS.includes(source)) {
+    throw new Error(`unknown source flavor '${source}'`);
+  }
+  return FLAVORS.map((flavor) => {
+    if (flavor === source) return { flavor, pattern };
+    const translated = JSON.parse(transpile_pattern(pattern, source, flavor));
+    return translated.ok
+      ? { flavor, pattern: translated.pattern }
+      : { flavor, skipped: translated.error };
+  });
 }
 
 // Canonical form so key order inside groups does not count as a disagreement.
