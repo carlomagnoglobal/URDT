@@ -72,6 +72,14 @@ if ! command -v wasm-pack &> /dev/null; then
     fi
 fi
 
+# wasm-pack runs wasm-opt to shrink the .wasm (spec: -Oz, under 1.5MB). Its
+# downloader fetches binaryen from GitHub, which may be blocked, so install
+# wasm-opt from the npm "binaryen" package instead (npm registry is reachable).
+if ! command -v wasm-opt &> /dev/null; then
+    info "Installing wasm-opt via npm (binaryen)..."
+    npm install -g binaryen@118
+fi
+
 # --- Step 6: Scaffold Essential Subsystem Manifests if missing ---
 if [ ! -f "urdt-core-rs/Cargo.toml" ]; then
     info "Creating default minimal Cargo.toml for compilation target..."
@@ -90,11 +98,6 @@ regex-syntax = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 wasm-bindgen = "0.2"
-
-# wasm-opt downloads binaryen from GitHub, which is blocked in this sandbox.
-# Re-enable (remove this section) once binaryen is available to the build.
-[package.metadata.wasm-pack.profile.release]
-wasm-opt = false
 EOF
 fi
 

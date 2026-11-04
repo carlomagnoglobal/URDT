@@ -15,5 +15,3 @@ wasm-bindgen = "0.2"
 
 # wasm-opt downloads binaryen from GitHub, which is blocked in this sandbox.
 # Re-enable (remove this section) once binaryen is available to the build.
-[package.metadata.wasm-pack.profile.release]
-wasm-opt = false
