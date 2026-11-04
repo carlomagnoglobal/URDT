@@ -46,6 +46,7 @@
     "engines/run-wasi.mjs",
     "engines/pcre2/urdt-pcre2.wasm",
     "engines/go/urdt-go.wasm",
+    "engines/posix/urdt-posix.wasm",
     "engines/python/urdt_match.py",
     "engines/perl/urdt_match.pl",
     "engines/ruby/urdt_match.rb",

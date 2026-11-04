@@ -1,7 +1,7 @@
 \b[\w.+-]+@[\w-]+\.[a-z]{2,}\b   [javascript]
 ├─ \b          a word boundary
 ├─ [\w.+-]+    one character: a word character (A-Z, a-z, 0-9 or _), ".", "+", or "-", one or more times
-│              ↳ \w: ASCII letters, digits and _ only in javascript, java, ruby, go; Unicode letters and digits in pcre2, perl, python, .NET, rust
+│              ↳ \w: ASCII letters, digits and _ only in javascript, java, ruby, go; Unicode letters and digits in pcre2, perl, python, .NET, rust, posix
 ├─ @           the character "@"
 ├─ [\w-]+      one character: a word character (A-Z, a-z, 0-9 or _) or "-", one or more times
 ├─ \.          the character "."

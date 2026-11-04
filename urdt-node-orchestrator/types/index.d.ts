@@ -1,6 +1,6 @@
 // Type declarations for @urdt/core. The implementation is plain JavaScript in src/.
 
-export type Flavor = 'javascript' | 'pcre2' | 'perl' | 'python' | '.NET' | 'java' | 'ruby' | 'go' | 'rust';
+export type Flavor = 'javascript' | 'pcre2' | 'perl' | 'python' | '.NET' | 'java' | 'ruby' | 'go' | 'rust' | 'posix';
 export type FlavorOrAll = Flavor | 'all';
 
 /** All nine flavors, in URDT's order. */
@@ -47,6 +47,8 @@ export interface MatchOptions {
   target: string;
   /** Match time budget in milliseconds (default 200). */
   timeoutMs?: number;
+  /** posix only: names for its numbered groups, as `translatePattern` gives them. */
+  groupNames?: (string | null)[];
 }
 
 export interface TranslationNotes {
@@ -136,7 +138,11 @@ export declare function validateAllFlavors(options: { pattern: string; source: F
 // ---- translation ------------------------------------------------------------
 
 export type Translation =
-  | { ok: true; pattern: string; flags: string; rewrites: string[]; warnings: string[] }
+  | {
+      ok: true; pattern: string; flags: string; rewrites: string[]; warnings: string[];
+      /** For posix (no named groups): the source name of each numbered group; empty otherwise. */
+      groupNames: (string | null)[];
+    }
   | { ok: false; error: string };
 
 /** Translate `pattern` from one flavor to another, keeping its meaning under `flags`. */

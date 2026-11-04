@@ -13,7 +13,7 @@ const PERL = process.env.URDT_PERL ?? 'perl';
 const JAVA = process.env.URDT_JAVA ?? 'java';
 const RUBY = process.env.URDT_RUBY ?? 'ruby';
 const JAVA_CLASSES = path.join(ENGINE_DIR, 'java', 'out');
-// PCRE2 and Go are WebAssembly, run by Node itself (engines/run-wasi.mjs).
+// PCRE2, Go and POSIX are WebAssembly, run by Node itself (engines/run-wasi.mjs).
 // --no-warnings: node:wasi announces itself as experimental on stderr.
 const wasi = (...file) => ['--no-warnings', path.join(ENGINE_DIR, 'run-wasi.mjs'), path.join(ENGINE_DIR, ...file)];
 const DOTNET_DLL = path.join(ENGINE_DIR, 'dotnet', 'bin', 'urdt-dotnet.dll');
@@ -40,6 +40,7 @@ const ENGINES = {
   ruby: (req) => runHelper({ flavor: 'ruby', command: RUBY, args: [path.join(ENGINE_DIR, 'ruby', 'urdt_match.rb')], ...req }),
   go: (req) => runHelper({ flavor: 'go', command: process.execPath, args: wasi('go', 'urdt-go.wasm'), ...req }),
   pcre2: (req) => runHelper({ flavor: 'pcre2', command: process.execPath, args: wasi('pcre2', 'urdt-pcre2.wasm'), ...req }),
+  posix: (req) => runHelper({ flavor: 'posix', command: process.execPath, args: wasi('posix', 'urdt-posix.wasm'), ...req }),
   perl: (req) => runHelper({
     flavor: 'perl',
     command: PERL,
@@ -60,13 +61,13 @@ const ENGINES = {
  * `timeoutMs` (default 200) is the match budget; it applies to every backtracking
  * engine. Rust and Go are linear-time, so they cannot run away.
  */
-export function runEngine(flavor, { pattern, flags = '', target, timeoutMs = MATCH_TIMEOUT_MS }) {
+export function runEngine(flavor, { pattern, flags = '', target, timeoutMs = MATCH_TIMEOUT_MS, groupNames }) {
   if (!FLAVORS.includes(flavor)) {
     return Promise.resolve(failure(flavor, `unknown flavor '${flavor}'; expected one of ${FLAVORS.join(', ')}`));
   }
   const flagError = checkFlags(flavor, flags);
   if (flagError) return Promise.resolve(failure(flavor, flagError));
-  return ENGINES[flavor]({ pattern, flags, target, timeoutMs })
+  return ENGINES[flavor]({ pattern, flags, target, timeoutMs, groupNames })
     .then((result) => locateError(result, flavor, pattern, flags));
 }
 
@@ -100,7 +101,7 @@ function locateError(result, flavor, pattern, flags) {
 export async function runAllFlavors({ pattern, source, flags = '', target, timeoutMs = MATCH_TIMEOUT_MS }) {
   const results = await Promise.all(planTranslations(pattern, source, flags).map(async (plan) => {
     if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
-    const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags: plan.flags, target, timeoutMs });
+    const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags: plan.flags, target, timeoutMs, groupNames: plan.groupNames });
     return { ...result, pattern: plan.pattern, flags: plan.flags, translation: plan.translation };
   }));
 
@@ -166,6 +167,8 @@ function planTranslations(pattern, source, flags = '') {
         flavor,
         pattern: translated.pattern,
         flags: translated.flags,
+        // posix has no named groups; these name its numbered ones (see engines/posix).
+        groupNames: translated.groupNames,
         translation: { rewrites: translated.rewrites, warnings: translated.warnings },
       }
       : { flavor, skipped: translated.error };

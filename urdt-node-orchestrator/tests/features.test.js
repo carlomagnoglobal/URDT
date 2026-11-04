@@ -74,10 +74,10 @@ test('validatePattern: the engine decides, the core explains', async () => {
 
 test('validateAllFlavors lists where a pattern is and is not valid', async () => {
   const out = await validateAllFlavors({ pattern: '(?<=a)b', source: 'pcre2' });
-  // Go and Rust have no lookbehind, so the translator cannot express the pattern there.
-  assert.deepEqual(out.notExpressibleIn.sort(), ['go', 'rust']);
+  // Go, Rust and POSIX have no lookbehind, so the translator cannot express the pattern there.
+  assert.deepEqual(out.notExpressibleIn.sort(), ['go', 'posix', 'rust']);
   assert.deepEqual(out.invalidIn, []);
-  assert.equal(out.validIn.length, FLAVORS.length - 2);
+  assert.equal(out.validIn.length, FLAVORS.length - 3);
   assert.ok(out.results.filter((r) => !r.skipped).every((r) => r.coreAgrees), 'static check agrees with every engine');
 
   // Validating as written, without translating, Go's own engine rejects it.

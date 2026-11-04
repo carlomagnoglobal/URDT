@@ -15,7 +15,8 @@ use crate::semantics::{semantics, Semantics, Space};
 use crate::syntax::{self, Node, Token};
 
 /// Flavors the engine knows about.
-pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET", "java", "ruby", "go", "rust"];
+/// `posix` is POSIX ERE (regcomp with REG_EXTENDED), as musl implements it.
+pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET", "java", "ruby", "go", "rust", "posix"];
 
 pub fn check_flavor(flavor: &str) -> Result<(), String> {
     if FLAVORS.contains(&flavor) {
@@ -34,6 +35,10 @@ pub struct Translation {
     pub rewrites: Vec<String>,
     /// Places where the translation cannot match exactly the same text.
     pub warnings: Vec<String>,
+    /// For posix, which has no named groups: the source name of each capture
+    /// group in the translated pattern, in order (None for unnamed ones), so
+    /// results can still report groups by name. Empty for other targets.
+    pub group_names: Vec<Option<String>>,
 }
 
 /// Translate `pattern`, written for `from`, into `to`. `flags` are the runtime
@@ -44,7 +49,7 @@ pub fn translate(pattern: &str, from: &str, to: &str, flags: &str) -> Result<Tra
     if from == to {
         return Ok(Translation { pattern: pattern.to_string(), flags: flags.to_string(), ..Translation::default() });
     }
-    let parsed = syntax::parse(pattern, flags.contains('x'))
+    let parsed = syntax::parse_for(pattern, from, flags.contains('x'))
         .map_err(|e| format!("pattern does not parse (at {}): {}", e.index, e.message))?;
 
     // The source must really support what it uses; otherwise its meaning is unknown.
@@ -87,6 +92,9 @@ pub fn translate(pattern: &str, from: &str, to: &str, flags: &str) -> Result<Tra
             out.flags.push(flag);
         } else if flag == 'm' && tgt.anchors_always_multiline {
             out.rewrites.push(format!("m flag dropped: {to}'s ^ and $ always match at line breaks"));
+        } else if flag == 's' && tgt.newline_flag_restricts {
+            // The dot is written out to keep its meaning (see Emitter::dot).
+            out.rewrites.push(format!("s flag dropped: {to} has none; its . matches newlines unless m"));
         } else if flag == 'x' {
             out.rewrites.push(format!("x flag dropped: {to} has none, and the translated pattern does not need it"));
         } else {
@@ -107,7 +115,165 @@ pub fn translate(pattern: &str, from: &str, to: &str, flags: &str) -> Result<Tra
     };
     let text = emitter.emit(&parsed.ast)?;
     emitter.out.pattern = text;
+    if src.leftmost_longest != tgt.leftmost_longest && choices_can_differ(&parsed.ast) {
+        let (longest, first) = if src.leftmost_longest { (from, to) } else { (to, from) };
+        emitter.warn(format!(
+            "{longest} picks the longest match at each position, {first} the first one that succeeds; \
+             with alternation or several quantifiers they can match different text"
+        ));
+    }
     Ok(emitter.out)
+}
+
+/// Whether leftmost-longest (POSIX) and leftmost-first (backtracking) matching
+/// can pick different text: only with alternation or more than one variable
+/// quantifier. A single greedy quantifier backs off one step at a time, so it
+/// already finds the longest match, and a fixed count such as {4} has no choice.
+fn choices_can_differ(node: &Node) -> bool {
+    fn walk(node: &Node, quantifiers: &mut u32) -> bool {
+        match &node.token {
+            Token::Alternation(_) => true,
+            Token::Quantifier { min, max, inner, .. } => {
+                if *max != Some(*min) {
+                    *quantifiers += 1;
+                }
+                *quantifiers > 1 || walk(inner, quantifiers)
+            }
+            Token::CaptureGroup { inner, .. } | Token::Group { inner, .. } => walk(inner, quantifiers),
+            Token::Concat(items) => items.iter().any(|n| walk(n, quantifiers)),
+            _ => false,
+        }
+    }
+    walk(node, &mut 0)
+}
+
+/// One member of a bracket expression, decoded from its Perl-style text.
+#[derive(Debug, Clone, PartialEq)]
+enum Piece {
+    Char(char),
+    Range(char, char),
+    /// A POSIX class name such as "alpha".
+    Class(String),
+}
+
+/// Decode Perl-escaped class text ("a-z", "\\]", "\\x41", "\\t \u{A0}") into pieces.
+fn decode_members(text: &str) -> Result<Vec<Piece>, String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    let hex = |digits: &[char]| -> Result<char, String> {
+        let s: String = digits.iter().collect();
+        u32::from_str_radix(&s, 16).ok().and_then(char::from_u32).ok_or_else(|| format!("bad escape in {text}"))
+    };
+    let atom = |i: &mut usize| -> Result<char, String> {
+        let c = *chars.get(*i).ok_or_else(|| format!("unexpected end of {text}"))?;
+        *i += 1;
+        if c != '\\' {
+            return Ok(c);
+        }
+        let k = *chars.get(*i).ok_or_else(|| format!("lone backslash in {text}"))?;
+        *i += 1;
+        Ok(match k {
+            'n' => '\n',
+            'r' => '\r',
+            't' => '\t',
+            'f' => '\u{C}',
+            'e' => '\u{1B}',
+            'a' => '\u{7}',
+            'b' => '\u{8}',
+            'x' if chars.get(*i) == Some(&'{') => {
+                let end = chars[*i..].iter().position(|&c| c == '}').ok_or_else(|| format!("bad escape in {text}"))?;
+                let value = hex(&chars[*i + 1..*i + end])?;
+                *i += end + 1;
+                value
+            }
+            'x' | 'u' => {
+                let len = if k == 'x' { 2 } else { 4 };
+                let digits = chars.get(*i..*i + len).ok_or_else(|| format!("bad escape in {text}"))?;
+                *i += len;
+                hex(digits)?
+            }
+            c if c.is_ascii_alphanumeric() => return Err(format!("\\{c} has no POSIX bracket equivalent")),
+            c => c,
+        })
+    };
+    let mut pieces = Vec::new();
+    while i < chars.len() {
+        if chars[i] == '[' && chars.get(i + 1) == Some(&':') {
+            let end = (i + 2..chars.len().saturating_sub(1)).find(|&j| chars[j] == ':' && chars[j + 1] == ']');
+            let end = end.ok_or_else(|| format!("bad class in {text}"))?;
+            pieces.push(Piece::Class(chars[i + 2..end].iter().collect()));
+            i = end + 2;
+            continue;
+        }
+        let from = atom(&mut i)?;
+        if chars.get(i) == Some(&'-') && i + 1 < chars.len() {
+            i += 1;
+            let to = atom(&mut i)?;
+            pieces.push(Piece::Range(from, to));
+        } else {
+            pieces.push(Piece::Char(from));
+        }
+    }
+    Ok(pieces)
+}
+
+/// A POSIX bracket expression for `pieces`: `]` first, `-` last, `^` never first,
+/// no backslashes (they are literal in POSIX brackets).
+fn posix_bracket(pieces: &[Piece], negated: bool) -> Result<String, String> {
+    let has = |c: char| pieces.contains(&Piece::Char(c));
+    let mut middle = String::new();
+    let mut caret = false;
+    let mut open = false;
+    for piece in pieces {
+        match piece {
+            Piece::Char(']' | '-') => {}
+            Piece::Char('^') => caret = true,
+            Piece::Char('[') => open = true,
+            Piece::Char(c) => middle.push(*c),
+            Piece::Range(a, b) => {
+                if [a, b].iter().any(|c| matches!(c, ']' | '-' | '^' | '[')) {
+                    return Err(format!("range {a}-{b} cannot be written portably in a POSIX bracket"));
+                }
+                middle.push_str(&format!("{a}-{b}"));
+            }
+            Piece::Class(name) => middle.push_str(&format!("[:{name}:]")),
+        }
+    }
+    let close_first = has(']');
+    if !negated && pieces.len() == 1 && caret {
+        return Ok("\\^".to_string());
+    }
+    let mut out = String::from("[");
+    if negated {
+        out.push('^');
+    }
+    if close_first {
+        out.push(']');
+    }
+    // `^` is literal anywhere but first; `[` last so it never starts "[:".
+    let caret_first = caret && !close_first && middle.is_empty() && !negated;
+    if caret && !caret_first {
+        middle.push('^');
+    }
+    out.push_str(&middle);
+    if caret_first {
+        // Only `^` (and maybe `[` or `-`): put another member before it.
+        if open {
+            out.push('[');
+            open = false;
+        } else if has('-') {
+            return Ok("[-^]".to_string());
+        }
+        out.push('^');
+    }
+    if open {
+        out.push('[');
+    }
+    if has('-') {
+        out.push('-');
+    }
+    out.push(']');
+    Ok(out)
 }
 
 #[derive(Clone, Copy)]
@@ -209,6 +375,27 @@ struct Emitter<'a> {
 }
 
 impl Emitter<'_> {
+    /// The target is POSIX ERE: no escapes but `\` before a special character,
+    /// no (?…) groups, and brackets where a backslash is literal.
+    fn target_is_posix(&self) -> bool {
+        self.to == "posix"
+    }
+
+    fn source_is_posix(&self) -> bool {
+        self.from == "posix"
+    }
+
+    /// The characters `.` does not match, as `sem`'s flavor runs it now.
+    fn dot_excludes(&self, sem: &Semantics, runs_with_s: bool) -> &'static str {
+        if sem.newline_flag_restricts {
+            if self.mode.multiline { "\n" } else { "" }
+        } else if runs_with_s {
+            ""
+        } else {
+            sem.dot_excludes
+        }
+    }
+
     fn supports(&self, feature: Feature) -> bool {
         support(self.to, feature) == Some(Support::Supported)
     }
@@ -284,7 +471,7 @@ impl Emitter<'_> {
         match &node.token {
             Token::Empty => Ok(String::new()),
             Token::Literal(c) => Ok(self.literal(*c)),
-            Token::Dot => Ok(self.dot()),
+            Token::Dot => self.dot(),
             Token::Class(items) => self.class(items, false, node),
             Token::NegatedClass(items) => self.class(items, true, node),
             Token::Assertion(text) => self.assertion(text),
@@ -307,7 +494,24 @@ impl Emitter<'_> {
                     }
                     None => "(".to_string(),
                 };
+                let open = if self.target_is_posix() {
+                    if let Some(name) = name {
+                        let number = self.out.group_names.len() + 1;
+                        self.rewrite(format!("named group '{name}' written as group {number}: posix has no names, and URDT reports it as '{name}'"));
+                    } else if open != "(" {
+                        self.rewrite("non-capturing group written as a capturing group: posix has no other kind".to_string());
+                    }
+                    self.out.group_names.push(if open == "(?:" { None } else { name.clone() });
+                    "(".to_string()
+                } else {
+                    open
+                };
                 Ok(format!("{open}{})", self.emit(inner)?))
+            }
+            Token::Group { flags: None, inner } if self.target_is_posix() => {
+                self.rewrite("non-capturing group written as a capturing group: posix has no other kind".to_string());
+                self.out.group_names.push(None);
+                Ok(format!("({})", self.emit(inner)?))
             }
             Token::Group { flags: None, inner } => Ok(format!("(?:{})", self.emit(inner)?)),
             Token::Group { flags: Some(flags), inner } => self.scoped_flags(flags, inner),
@@ -361,6 +565,11 @@ impl Emitter<'_> {
 
     fn literal(&self, c: char) -> String {
         const META: &str = "\\^$.|?*+()[]{}";
+        if self.target_is_posix() {
+            // Only these are special in POSIX ERE; `\` before anything else is
+            // undefined, so `]`, `}` and control characters are written as themselves.
+            return if "\\^$.|?*+()[{".contains(c) { format!("\\{c}") } else { c.to_string() };
+        }
         match c {
             _ if META.contains(c) => format!("\\{c}"),
             '\n' => "\\n".to_string(),
@@ -385,16 +594,29 @@ impl Emitter<'_> {
         }
     }
 
-    fn dot(&mut self) -> String {
-        if self.mode.dotall || self.src.dot_excludes == self.tgt.dot_excludes {
-            return ".".to_string();
+    fn dot(&mut self) -> Result<String, String> {
+        let source = self.dot_excludes(self.src, self.mode.dotall);
+        let target = self.dot_excludes(self.tgt, self.mode.dotall && !self.target_is_posix());
+        if source == target {
+            return Ok(".".to_string());
+        }
+        if source.is_empty() {
+            if self.target_is_posix() {
+                return Err("posix's . cannot match a newline under m (REG_NEWLINE), and posix has no other way to say \"any character\"".to_string());
+            }
+            self.rewrite(format!(". written as [\\s\\S]: in {} it matches every character, line breaks included", self.from));
+            return Ok("[\\s\\S]".to_string());
         }
         self.rewrite(format!(
             ". spelled out: it excludes different line breaks in {} and {}",
             self.from, self.to
         ));
-        let excluded: String = self.src.dot_excludes.chars().map(Self::class_char).collect();
-        format!("[^{excluded}]")
+        if self.target_is_posix() {
+            let pieces: Vec<Piece> = source.chars().map(Piece::Char).collect();
+            return posix_bracket(&pieces, true);
+        }
+        let excluded: String = source.chars().map(Self::class_char).collect();
+        Ok(format!("[^{excluded}]"))
     }
 
     // ---- anchors --------------------------------------------------------
@@ -421,6 +643,15 @@ impl Emitter<'_> {
             "\\G" => {
                 self.require(Feature::ContinueAnchor)?;
                 return Ok("\\G".to_string());
+            }
+            "\\<" | "\\>" => {
+                return Err(format!("{text} is a GNU/musl word anchor with no portable meaning"));
+            }
+            "\\b" | "\\B" if self.source_is_posix() => {
+                return Err(format!("{text} has no portable meaning in posix (musl reads it differently from GNU)"));
+            }
+            "\\b" | "\\B" if self.target_is_posix() => {
+                return Err(format!("posix ERE has no word boundary {text}"));
             }
             other => return Ok(other.to_string()), // \b, \B
         };
@@ -517,9 +748,26 @@ impl Emitter<'_> {
     // ---- quantifiers and groups ------------------------------------------
 
     fn quantifier(&mut self, min: u32, max: Option<u32>, greedy: bool, possessive: bool, inner: &Node) -> Result<String, String> {
+        // The wrapping group opens before any group inside the body.
+        let slot = self.out.group_names.len();
         let mut body = self.emit(inner)?;
-        if matches!(inner.token, Token::Concat(_) | Token::Alternation(_)) {
-            body = format!("(?:{body})");
+        // POSIX stacks quantifiers (a+? is (a+)?); elsewhere that would read as lazy.
+        if matches!(inner.token, Token::Concat(_) | Token::Alternation(_) | Token::Quantifier { .. }) {
+            if self.target_is_posix() {
+                self.rewrite("grouped with a capturing group: posix has no other kind".to_string());
+                self.out.group_names.insert(slot, None);
+                body = format!("({body})");
+            } else {
+                body = format!("(?:{body})");
+            }
+        }
+        if self.target_is_posix() {
+            if !greedy {
+                return Err("posix has no lazy quantifiers: it always takes the longest match".to_string());
+            }
+            if min.max(max.unwrap_or(0)) > syntax::POSIX_DUP_MAX {
+                return Err(format!("posix allows at most {} repetitions", syntax::POSIX_DUP_MAX));
+            }
         }
         let count = match (min, max) {
             (0, None) => "*".to_string(),
@@ -543,6 +791,9 @@ impl Emitter<'_> {
     }
 
     fn named_group_open(&self, name: &str) -> Result<String, String> {
+        if self.target_is_posix() {
+            return Ok(format!("(?<{name}>")); // replaced by "(" with a warning
+        }
         if self.supports(Feature::NamedGroupAngle) {
             Ok(format!("(?<{name}>"))
         } else if self.supports(Feature::NamedGroupPython) {
@@ -670,6 +921,9 @@ impl Emitter<'_> {
 
     /// The target's spelling of canonical flags. May be empty.
     fn target_flags(&mut self, on: &str, off: &str, scoped: bool) -> Result<String, String> {
+        if self.target_is_posix() {
+            return Err("posix has no inline flags; only the runtime flags i and m".to_string());
+        }
         if self.to == "javascript" {
             return Err("JavaScript has no inline flags; pass them as runtime flags instead".to_string());
         }
@@ -737,6 +991,27 @@ impl Emitter<'_> {
         // A shorthand such as \d outside brackets parses as a one-member class.
         let item_width: usize = items.first().map_or(0, |i| i.encode_utf16().count());
         let bare = !negated && items.len() == 1 && node.span[1] - node.span[0] == item_width;
+        let negated_shorthand = items.iter().any(|i| matches!(i.as_str(), "\\D" | "\\W" | "\\S"));
+
+        if self.target_is_posix() {
+            if self.mode.multiline && (negated || negated_shorthand) {
+                self.warn("under m, posix's [^…] (and \\D, \\W, \\S) never match a newline".to_string());
+            }
+            return self.posix_class(items, negated);
+        }
+        if self.source_is_posix() && self.mode.multiline && (negated || negated_shorthand) {
+            if negated && !negated_shorthand {
+                // POSIX under m (REG_NEWLINE): [^…] never matches \n. Say so explicitly.
+                let mut with_newline = items.to_vec();
+                with_newline.push("\\n".to_string());
+                self.rewrite("\\n added to [^…]: under m, posix's negated brackets never match a newline".to_string());
+                self.mode.multiline = false; // emit once, without re-entering this branch
+                let out = self.class(&with_newline, true, node);
+                self.mode.multiline = true;
+                return out;
+            }
+            self.warn("under m, posix's \\D, \\W and \\S never match a newline".to_string());
+        }
 
         if bare && items.first().is_some_and(|i| i == "\\R") {
             return self.linebreak();
@@ -786,6 +1061,98 @@ impl Emitter<'_> {
             return Ok(joined); // still a lone shorthand, property or character escape
         }
         Ok(format!("[{}{joined}]", if negated { "^" } else { "" }))
+    }
+
+    /// A bracket expression in portable POSIX ERE.
+    fn posix_class(&mut self, items: &[String], negated: bool) -> Result<String, String> {
+        let mut pieces = Vec::new();
+        let mut negate = negated;
+        for item in items {
+            match item.as_str() {
+                "\\d" | "\\D" | "\\w" | "\\W" | "\\s" | "\\S" => {
+                    let kind = item.chars().nth(1).unwrap_or('d');
+                    if kind.is_ascii_uppercase() {
+                        if items.len() != 1 {
+                            return Err(format!("{item} cannot be written inside a larger posix bracket"));
+                        }
+                        negate = !negate;
+                    }
+                    pieces.extend(self.posix_shorthand(kind.to_ascii_lowercase())?);
+                }
+                _ if item.starts_with("[:") => {
+                    let name = item.trim_start_matches("[:").trim_end_matches(":]").to_string();
+                    pieces.extend(self.posix_named_class(&name)?);
+                }
+                _ if item.starts_with("\\p") || item.starts_with("\\P") => return Err(self.unsupported(Feature::UnicodeProperty)),
+                _ if matches!(item.as_str(), "\\h" | "\\H" | "\\v" | "\\V" | "\\R") => {
+                    return Err(format!("{item} is not translated to posix"));
+                }
+                _ => pieces.extend(decode_members(item)?),
+            }
+        }
+        if !negate && pieces.len() == 1 {
+            match &pieces[0] {
+                Piece::Char(c) => return Ok(self.literal(*c)),
+                Piece::Class(name) => return Ok(format!("[[:{name}:]]")),
+                Piece::Range(..) => {}
+            }
+        }
+        posix_bracket(&pieces, negate)
+    }
+
+    /// \d \w \s as POSIX bracket members, keeping the source's meaning.
+    fn posix_shorthand(&mut self, kind: char) -> Result<Vec<Piece>, String> {
+        let ascii_word = || vec![Piece::Range('A', 'Z'), Piece::Range('a', 'z'), Piece::Range('0', '9'), Piece::Char('_')];
+        Ok(match kind {
+            'd' => {
+                if self.src.unicode_digit {
+                    self.warn(format!("\\d matches Unicode digits in {} but [[:digit:]] only 0-9 in posix", self.from));
+                }
+                self.rewrite("\\d written as [[:digit:]]: \\d is not portable POSIX".to_string());
+                vec![Piece::Class("digit".to_string())]
+            }
+            'w' if self.src.unicode_word => {
+                self.rewrite("\\w written as [[:alnum:]_]: \\w is not portable POSIX".to_string());
+                vec![Piece::Class("alnum".to_string()), Piece::Char('_')]
+            }
+            'w' => {
+                self.rewrite(format!("\\w spelled out as ASCII, as in {}", self.from));
+                ascii_word()
+            }
+            _ => match self.src.space {
+                Space::Ascii(members) => {
+                    self.rewrite(format!("\\s spelled out as ASCII whitespace, as in {}", self.from));
+                    members.chars().map(Piece::Char).collect()
+                }
+                _ => {
+                    self.warn(format!("\\s matches different whitespace in {} and posix's [[:space:]]", self.from));
+                    vec![Piece::Class("space".to_string())]
+                }
+            },
+        })
+    }
+
+    /// A [:name:] class written for posix, keeping the source's meaning.
+    fn posix_named_class(&mut self, name: &str) -> Result<Vec<Piece>, String> {
+        if name.starts_with('^') {
+            return Err(format!("negated POSIX class [:{name}:] is not portable"));
+        }
+        let digits = matches!(name, "digit" | "xdigit");
+        let source_unicode = self.src.posix_unicode && !(digits && self.src.posix_digit_ascii);
+        if source_unicode || digits || name == "space" || name == "punct" || name == "cntrl" || name == "blank" {
+            if source_unicode && digits {
+                self.warn(format!("[:{name}:] covers Unicode digits in {} but only ASCII in posix", self.from));
+            }
+            return Ok(vec![Piece::Class(name.to_string())]);
+        }
+        self.rewrite(format!("[:{name}:] spelled out as ASCII, as in {}", self.from));
+        Ok(match name {
+            "alpha" => vec![Piece::Range('a', 'z'), Piece::Range('A', 'Z')],
+            "alnum" => vec![Piece::Range('a', 'z'), Piece::Range('A', 'Z'), Piece::Range('0', '9')],
+            "upper" => vec![Piece::Range('A', 'Z')],
+            "lower" => vec![Piece::Range('a', 'z')],
+            _ => return Err(format!("POSIX class [:{name}:] is not translated")),
+        })
     }
 
     /// \h and \v, by what they mean in the source.
@@ -905,7 +1272,9 @@ impl Emitter<'_> {
 
     fn posix(&mut self, item: &str) -> Result<String, String> {
         let name = item.trim_start_matches("[:").trim_end_matches(":]");
-        let same_meaning = self.supports(Feature::PosixClass) && self.src.posix_unicode == self.tgt.posix_unicode;
+        let digits = matches!(name, "digit" | "xdigit");
+        let covers_unicode = |s: &Semantics| s.posix_unicode && !(digits && s.posix_digit_ascii);
+        let same_meaning = self.supports(Feature::PosixClass) && covers_unicode(self.src) == covers_unicode(self.tgt);
         if same_meaning {
             return Ok(item.to_string());
         }
@@ -922,7 +1291,7 @@ impl Emitter<'_> {
             "space" => ("\\t\\n\\x0B\\f\\r ", None),
             _ => return Err(format!("POSIX class {item} is not translated")),
         };
-        if !self.src.posix_unicode {
+        if !covers_unicode(self.src) {
             self.rewrite(format!("{item} spelled out as ASCII for {}", self.to));
             return Ok(ascii.to_string());
         }
@@ -947,6 +1316,68 @@ mod tests {
 
     fn tr(p: &str, from: &str, to: &str, flags: &str) -> Translation {
         translate(p, from, to, flags).unwrap_or_else(|e| panic!("{p} {from}->{to}: {e}"))
+    }
+
+    #[test]
+    fn posix_output_is_portable_ere() {
+        // Groups: only capturing ones, names dropped with a warning.
+        assert_eq!(t("(?:ab)+c", "pcre2", "posix"), "(ab)+c");
+        let named = tr("(?<y>\\d{4})-(?:ab)+(?<m>x)", "pcre2", "posix", "");
+        assert_eq!(named.pattern, "([[:digit:]]{4})-(ab)+(x)");
+        assert_eq!(named.group_names, [Some("y".to_string()), None, Some("m".to_string())]);
+        assert_eq!(tr("(?:a|b)+", "pcre2", "posix", "").group_names, [None]);
+        assert_eq!(tr("((a)b)+", "pcre2", "posix", "").group_names, [None, None]);
+        // Shorthands become classes; brackets put ] first and - last, with no backslashes.
+        assert_eq!(t("\\w+", "pcre2", "posix"), "[[:alnum:]_]+");
+        assert_eq!(t("\\w+", "javascript", "posix"), "[A-Za-z0-9_]+");
+        assert_eq!(t("[\\]a\\-\\\\]", "pcre2", "posix"), "[]a\\-]");
+        assert_eq!(t("[\\^]", "pcre2", "posix"), "\\^");
+        assert_eq!(t("[^\\d]", "javascript", "posix"), "[^[:digit:]]");
+        assert_eq!(t("\\D", "javascript", "posix"), "[^[:digit:]]");
+        // Control characters are written as themselves; ] and } need no escape.
+        assert_eq!(t("a\\tb\\]\\}", "pcre2", "posix"), "a\tb]}");
+        // Things POSIX ERE does not have are refused.
+        for p in ["a+?", "(?=a)", "\\bword", "(?i)a", "a++", "(a)\\1", "\\p{L}"] {
+            assert!(translate(p, "pcre2", "posix", "").is_err(), "{p}");
+        }
+    }
+
+    #[test]
+    fn posix_dot_and_newline_rules() {
+        // POSIX's . matches \n unless m; the source's dot keeps its meaning.
+        assert_eq!(t("a.b", "pcre2", "posix"), "a[^\n]b");
+        assert_eq!(tr("a.b", "pcre2", "posix", "m").pattern, "a.b");
+        assert_eq!(tr("a.b", "pcre2", "posix", "s").pattern, "a.b");
+        assert!(translate("a.b", "pcre2", "posix", "ms").is_err());
+        assert_eq!(t("a.b", "posix", "pcre2"), "a[\\s\\S]b");
+        assert_eq!(tr("a.b", "posix", "pcre2", "m").pattern, "a.b");
+        assert_eq!(tr("a.b", "posix", "javascript", "m").pattern, "a[^\\n]b");
+        // Under m, POSIX's [^…] never matches \n; other flavors are told so.
+        assert_eq!(tr("[^a]", "posix", "pcre2", "m").pattern, "[^a\\n]");
+        assert_eq!(t("[^a]", "posix", "pcre2"), "[^a]");
+    }
+
+    #[test]
+    fn posix_source_reads_posix_syntax() {
+        assert_eq!(t("[\\d]+", "posix", "pcre2"), "[\\\\d]+");
+        assert_eq!(t("[]a]", "posix", "javascript"), "[\\]a]");
+        // musl's [[:digit:]] is ASCII even though its [[:alpha:]] is Unicode.
+        assert_eq!(t("[[:digit:]]", "posix", "java"), "[0-9]");
+        assert_eq!(t("[[:alpha:]]", "posix", "java"), "[\\p{L}]");
+        // a+? is (a+)? in POSIX, not a lazy quantifier.
+        assert_eq!(t("a+?", "posix", "pcre2"), "(?:a+)?");
+        assert!(translate("\\bx", "posix", "pcre2", "").is_err());
+        assert!(translate("(a)\\1", "posix", "pcre2", "").is_err());
+    }
+
+    #[test]
+    fn leftmost_longest_differences_are_warned() {
+        let out = tr("a|ab", "posix", "pcre2", "");
+        assert!(out.warnings.iter().any(|w| w.contains("longest")));
+        assert!(tr("x*(xy)?", "pcre2", "posix", "").warnings.iter().any(|w| w.contains("longest")));
+        // One greedy quantifier already finds the longest match.
+        assert!(tr("ab*c", "pcre2", "posix", "").warnings.is_empty());
+        assert!(tr("(?<y>\\d{4})-\\d{2}x+", "javascript", "posix", "").warnings.iter().all(|w| !w.contains("longest")));
     }
 
     #[test]

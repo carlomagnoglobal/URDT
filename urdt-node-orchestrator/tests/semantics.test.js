@@ -40,6 +40,8 @@ for (const flavor of FLAVORS) {
       assert.deepEqual([nbsp, nel], [true, true], '\\s is Unicode');
     } else if (s.space === 'javascript') {
       assert.deepEqual([nbsp, nel], [true, false], '\\s is JavaScript\'s set');
+    } else if (s.space === 'posix') {
+      assert.deepEqual([nbsp, nel], [false, true], "\\s is musl's set");
     } else {
       assert.deepEqual([nbsp, nel], [false, false], '\\s is ASCII');
       for (const c of '\t\n\u000b\f\r ') {
@@ -50,6 +52,18 @@ for (const flavor of FLAVORS) {
     for (const c of '\n\r\u0085  ') {
       assert.equal(await matches(flavor, '.', c), !s.dot_excludes.includes(c), `. on U+${c.codePointAt(0).toString(16)}`);
     }
+
+    // POSIX's REG_NEWLINE: m also stops . and [^…] at a newline, and nothing else.
+    if (s.newline_flag_restricts) {
+      const underM = async (pattern, target) => (await runEngine(flavor, { pattern, flags: 'm', target })).matches.length > 0;
+      assert.equal(await underM('.', '\n'), false, '. under m on a newline');
+      assert.equal(await underM('[^a]', '\n'), false, '[^a] under m on a newline');
+      assert.equal(await underM('.', '\r'), true, '. under m on a carriage return');
+    }
+    // Leftmost-longest: a|ab on "ab" is "ab" in POSIX, "a" in every backtracking flavor.
+    // (Go and Rust are not backtracking, but take the leftmost-first match too.)
+    const alternation = await runEngine(flavor, { pattern: 'a|ab', target: 'ab' });
+    assert.equal(alternation.matches[0].value === 'ab', s.leftmost_longest, 'a|ab picks the longest');
 
     // Under m (Ruby is always line-based and takes no m flag): what ends a line.
     const m = flavor === 'ruby' ? '' : 'm';

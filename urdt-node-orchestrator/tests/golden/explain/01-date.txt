@@ -1,8 +1,8 @@
 (?<y>\d{4})-(?<m>\d{2})-(?<d>\d{2})   [pcre2]
 ├─ (?<y>\d{4})   capture group 1, named "y"
-│                ↳ named group (?<name>…): not supported in python
+│                ↳ named group (?<name>…): not supported in python, posix
 │  └─ \d{4}      a digit (any script), exactly 4 times
-│                ↳ \d: ASCII 0-9 only in javascript, java, ruby, go; any Unicode decimal digit in pcre2, perl, python, .NET, rust
+│                ↳ \d: ASCII 0-9 only in javascript, java, ruby, go, posix; any Unicode decimal digit in pcre2, perl, python, .NET, rust
 ├─ -             the character "-"
 ├─ (?<m>\d{2})   capture group 2, named "m"
 │  └─ \d{2}      a digit (any script), exactly 2 times

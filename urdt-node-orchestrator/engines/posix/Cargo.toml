@@ -1,0 +1,16 @@
+[package]
+name = "urdt-posix"
+version = "1.0.0"
+edition = "2021"
+
+# Calls the POSIX regcomp/regexec of wasi-libc (musl's TRE-based engine), so it
+# is built for wasm32-wasip1 only and needs no C compiler.
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

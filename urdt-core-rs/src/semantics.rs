@@ -20,6 +20,9 @@ pub enum Space {
     JavaScript,
     /// Only ASCII whitespace; the members are listed.
     Ascii(&'static str),
+    /// musl's iswspace: ASCII whitespace, U+0085 and other Unicode spaces,
+    /// but not the no-break spaces (U+00A0).
+    Posix,
 }
 
 #[derive(Serialize, Clone, Copy, Debug)]
@@ -47,6 +50,14 @@ pub struct Semantics {
     pub crlf_single_break: bool,
     /// Under m, ^ also matches at the very end of the text after a final line break.
     pub caret_after_final_break: bool,
+    /// m also makes . and [^…] stop at \n (POSIX REG_NEWLINE). Without m, . matches
+    /// every character, and there is no s flag.
+    pub newline_flag_restricts: bool,
+    /// The longest of the leftmost matches wins (POSIX), rather than the first
+    /// alternative or quantifier choice that succeeds (every backtracking flavor).
+    pub leftmost_longest: bool,
+    /// \d, [[:digit:]] and [[:xdigit:]] are ASCII even where letters are Unicode.
+    pub posix_digit_ascii: bool,
 }
 
 const ASCII_SPACE_WITH_VT: &str = "\t\n\u{B}\u{C}\r ";
@@ -66,6 +77,9 @@ const BASE: Semantics = Semantics {
     line_breaks: "\n",
     crlf_single_break: false,
     caret_after_final_break: false,
+    newline_flag_restricts: false,
+    leftmost_longest: false,
+    posix_digit_ascii: false,
 };
 
 /// Semantics for `flavor`, in FLAVORS order. `None` for an unknown flavor.
@@ -126,7 +140,22 @@ pub fn semantics(flavor: &str) -> Option<&'static Semantics> {
         caret_after_final_break: true,
         ..BASE
     };
-    const TABLE: [&Semantics; 9] = [&JAVASCRIPT, &PCRE2, &PERL, &PYTHON, &DOTNET, &JAVA, &RUBY, &GO, &RUST];
+    // POSIX ERE as musl implements it, in a UTF-8 locale.
+    const POSIX: Semantics = Semantics {
+        dollar_before_final_newline: false,
+        unicode_digit: false,
+        unicode_word: true,
+        space: Space::Posix,
+        dot_excludes: "",
+        posix_unicode: true,
+        runtime_flags: "im",
+        caret_after_final_break: true,
+        newline_flag_restricts: true,
+        leftmost_longest: true,
+        posix_digit_ascii: true,
+        ..BASE
+    };
+    const TABLE: [&Semantics; 10] = [&JAVASCRIPT, &PCRE2, &PERL, &PYTHON, &DOTNET, &JAVA, &RUBY, &GO, &RUST, &POSIX];
 
     let column = FLAVORS.iter().position(|f| *f == flavor)?;
     TABLE.get(column).copied()
@@ -161,5 +190,8 @@ mod tests {
         assert!(semantics(".NET").unwrap().unnamed_groups_numbered_first);
         assert_eq!(semantics("java").unwrap().dot_excludes.chars().count(), 5);
         assert_eq!(semantics("go").unwrap().space, Space::Ascii("\t\n\u{C}\r "));
+        let posix = semantics("posix").unwrap();
+        assert!(posix.leftmost_longest && posix.newline_flag_restricts);
+        assert_eq!(posix.dot_excludes, "");
     }
 }

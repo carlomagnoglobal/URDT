@@ -97,8 +97,40 @@ pub struct Parsed {
 
 /// Parse `pattern`. `extended` starts the parser in `x` mode, where
 /// whitespace and `#` comments between tokens are ignored.
+#[cfg(test)]
 pub fn parse(pattern: &str, extended: bool) -> Result<Parsed, ParseError> {
+    parse_with(pattern, extended, false)
+}
+
+/// Parse `pattern` as `flavor` writes it. Every flavor shares one syntax except
+/// POSIX ERE, where a backslash inside brackets is literal and `(` always captures.
+pub fn parse_for(pattern: &str, flavor: &str, extended: bool) -> Result<Parsed, ParseError> {
+    if flavor == "posix" {
+        parse_with(pattern, false, true)
+    } else {
+        parse_with(pattern, extended, false)
+    }
+}
+
+/// POSIX's RE_DUP_MAX: the largest repetition count regcomp accepts.
+pub const POSIX_DUP_MAX: u32 = 255;
+
+/// A character as a class member, escaped the way every Perl-style flavor reads it.
+/// POSIX brackets are stored in this form too, so the rest of the core sees one syntax.
+pub fn escape_class_char(c: char) -> String {
+    match c {
+        '\\' | ']' | '[' | '^' | '-' => format!("\\{c}"),
+        '\n' => "\\n".to_string(),
+        '\r' => "\\r".to_string(),
+        '\t' => "\\t".to_string(),
+        _ if (c as u32) < 0x20 || c == '\u{7f}' => format!("\\x{:02X}", c as u32),
+        _ => c.to_string(),
+    }
+}
+
+fn parse_with(pattern: &str, extended: bool, posix: bool) -> Result<Parsed, ParseError> {
     let mut p = Parser::new(pattern, extended);
+    p.posix = posix;
     let ast = p.parse_alternation()?;
     if p.pos < p.chars.len() {
         // Only an unmatched ')' stops the top-level alternation early.
@@ -117,6 +149,8 @@ struct Parser {
     depth: usize,
     groups: u32,
     extended: bool,
+    /// POSIX ERE dialect (see `parse_for`).
+    posix: bool,
     features: Vec<(Feature, [usize; 2])>,
 }
 
@@ -130,7 +164,7 @@ impl Parser {
             offset += c.len_utf16();
         }
         utf16.push(offset);
-        Self { chars, utf16, pos: 0, depth: 0, groups: 0, extended, features: Vec::new() }
+        Self { chars, utf16, pos: 0, depth: 0, groups: 0, extended, posix: false, features: Vec::new() }
     }
 
     // ---- small helpers -------------------------------------------------
@@ -235,6 +269,14 @@ impl Parser {
     fn parse_quantified(&mut self) -> Result<Node> {
         let start = self.pos;
         let atom = self.parse_atom()?;
+        if self.posix {
+            // `a+?` is (a+)? in POSIX: each quantifier repeats what came before.
+            let mut node = atom;
+            while let Some((min, max)) = self.parse_quantifier_bounds()? {
+                node = self.node(Token::Quantifier { min, max, greedy: true, possessive: false, inner: Box::new(node) }, start);
+            }
+            return Ok(node);
+        }
         self.skip_trivia();
         let Some((min, max)) = self.parse_quantifier_bounds()? else {
             return Ok(atom);
@@ -257,7 +299,10 @@ impl Parser {
             Some('*') => Some((0, None, 1)),
             Some('+') => Some((1, None, 1)),
             Some('?') => Some((0, Some(1), 1)),
-            Some('{') => self.try_braces(self.pos)?,
+            Some('{') => match self.try_braces(self.pos)? {
+                None if self.posix => return self.error("invalid repetition count in {…}", self.pos),
+                bounds => bounds,
+            },
             _ => None,
         };
         let Some((min, max, len)) = bounds else {
@@ -267,6 +312,9 @@ impl Parser {
             if min > max {
                 return self.error("quantifier range is out of order", self.pos);
             }
+        }
+        if self.posix && max.unwrap_or(min).max(min) > POSIX_DUP_MAX {
+            return self.error(format!("POSIX allows at most {POSIX_DUP_MAX} repetitions"), self.pos);
         }
         self.pos += len;
         Ok(Some((min, max)))
@@ -324,7 +372,7 @@ impl Parser {
                 Ok(self.node(Token::Assertion(c.to_string()), start))
             }
             '*' | '+' | '?' => self.error("quantifier has nothing to repeat", start),
-            '{' if self.try_braces(start)?.is_some() => self.error("quantifier has nothing to repeat", start),
+            '{' if self.posix || self.try_braces(start)?.is_some() => self.error("quantifier has nothing to repeat", start),
             _ => {
                 self.pos += 1;
                 Ok(self.node(Token::Literal(c), start))
@@ -365,7 +413,7 @@ impl Parser {
     }
 
     fn parse_group_body(&mut self, start: usize) -> Result<Node> {
-        if !self.eat('?') {
+        if self.posix || !self.eat('?') {
             return self.capture(start, None, None);
         }
         let Some(kind) = self.peek() else {
@@ -568,6 +616,9 @@ impl Parser {
     // ---- character classes ----------------------------------------------
 
     fn parse_class(&mut self) -> Result<Node> {
+        if self.posix {
+            return self.parse_posix_bracket();
+        }
         let start = self.pos;
         self.pos += 1; // '['
         let negated = self.eat('^');
@@ -604,6 +655,54 @@ impl Parser {
                 items.push(format!("{text}-{text_to}"));
             } else {
                 items.push(text);
+            }
+        }
+        let token = if negated { Token::NegatedClass(items) } else { Token::Class(items) };
+        Ok(self.node(token, start))
+    }
+
+    /// A POSIX bracket expression: `]` first is literal, a backslash is literal,
+    /// `[:name:]` is a class. Members are stored Perl-escaped (`escape_class_char`).
+    fn parse_posix_bracket(&mut self) -> Result<Node> {
+        let start = self.pos;
+        self.pos += 1; // '['
+        let negated = self.eat('^');
+        let mut items = Vec::new();
+        let mut first = true;
+        loop {
+            let Some(c) = self.peek() else {
+                return self.error("missing closing ] for bracket expression", start);
+            };
+            if c == ']' && !first {
+                self.pos += 1;
+                break;
+            }
+            first = false;
+            if c == '[' && matches!(self.peek_at(1), Some('.' | '=')) {
+                return self.error("collating elements such as [.x.] and [=x=] are not supported", self.pos);
+            }
+            if c == '[' && self.peek_at(1) == Some(':') {
+                let Some(end) = self.find_posix_end() else {
+                    return self.error("unterminated character class name", self.pos);
+                };
+                let item_start = self.pos;
+                self.pos = end;
+                items.push(self.text(item_start, end));
+                self.feature(Feature::PosixClass, item_start);
+                continue;
+            }
+            let item_start = self.pos;
+            self.pos += 1;
+            let to = self.peek_at(1);
+            if self.peek() == Some('-') && to.is_some_and(|n| n != ']') {
+                self.pos += 2;
+                let to = to.unwrap_or(c);
+                if c > to {
+                    return self.error("character class range is out of order", item_start);
+                }
+                items.push(format!("{}-{}", escape_class_char(c), escape_class_char(to)));
+            } else {
+                items.push(escape_class_char(c));
             }
         }
         let token = if negated { Token::NegatedClass(items) } else { Token::Class(items) };
@@ -668,6 +767,9 @@ impl Parser {
             return self.error("pattern ends with a lone backslash", start);
         };
         self.pos += 1;
+        if self.posix {
+            return self.posix_escape(k, start);
+        }
         let assertion = |p: &mut Self, feature: Option<Feature>| {
             if let Some(f) = feature {
                 p.feature(f, start);
@@ -748,6 +850,28 @@ impl Parser {
                 }
                 Ok(self.node(Token::Literal(k), start))
             }
+        }
+    }
+
+    /// Escapes in POSIX ERE, as musl reads them. Only `\` before a special
+    /// character is portable; the rest are musl's extensions (shared with GNU):
+    /// \d \w \s and their negations, \< \> word anchors, \n \t \r \f \e, and
+    /// \1–\9, which musl accepts but never matches in ERE. Any other letter is
+    /// itself.
+    fn posix_escape(&mut self, k: char, start: usize) -> Result<Node> {
+        match k {
+            'd' | 'D' | 'w' | 'W' | 's' | 'S' => Ok(self.node(Token::Class(vec![format!("\\{k}")]), start)),
+            'b' | 'B' | '<' | '>' => Ok(self.node(Token::Assertion(format!("\\{k}")), start)),
+            '1'..='9' => {
+                self.feature(Feature::Backreference, start);
+                Ok(self.node(Token::Backreference { index: k.to_digit(10), name: None }, start))
+            }
+            'n' => Ok(self.node(Token::Literal('\n'), start)),
+            'r' => Ok(self.node(Token::Literal('\r'), start)),
+            't' => Ok(self.node(Token::Literal('\t'), start)),
+            'f' => Ok(self.node(Token::Literal('\u{C}'), start)),
+            'e' => Ok(self.node(Token::Literal('\u{1B}'), start)),
+            _ => Ok(self.node(Token::Literal(k), start)),
         }
     }
 
@@ -1061,6 +1185,41 @@ mod tests {
         assert!(parse(&fine, false).is_ok());
     }
 
+    fn posix(p: &str) -> serde_json::Value {
+        to_value(parse_for(p, "posix", false).unwrap_or_else(|e| panic!("{p}: {e:?}")).ast).unwrap()
+    }
+
+    #[test]
+    fn posix_brackets_keep_backslashes_literal() {
+        assert_eq!(posix("[\\d]"), json!({ "type": "Class", "value": ["\\\\", "d"], "span": [0, 4] }));
+        assert_eq!(posix("[]a-]")["value"], json!(["\\]", "a", "\\-"]));
+        assert_eq!(posix("[^]a]")["type"], "NegatedClass");
+        assert_eq!(posix("[[:alpha:]_]")["value"], json!(["[:alpha:]", "_"]));
+        assert_eq!(posix(r"[\n-z]")["value"], json!([r"\\", "n-z"]));
+    }
+
+    #[test]
+    fn posix_groups_always_capture_and_quantifiers_stack() {
+        assert_eq!(posix("(a)")["type"], "CaptureGroup");
+        assert!(parse_for("(?:a)", "posix", false).unwrap_err().message.contains("nothing to repeat"));
+        let q = posix("a+?");
+        assert_eq!(q["value"]["min"], 0);
+        assert_eq!(q["value"]["inner"]["value"]["min"], 1);
+        assert_eq!(q["value"]["greedy"], true);
+    }
+
+    #[test]
+    fn posix_limits_and_escapes() {
+        assert!(parse_for("a{256}", "posix", false).unwrap_err().message.contains("255"));
+        assert!(parse_for("a{", "posix", false).is_err());
+        assert!(parse_for("[[.a.]]", "posix", false).unwrap_err().message.contains("collating"));
+        assert_eq!(posix("\\."), json!({ "type": "Literal", "value": ".", "span": [0, 2] }));
+        assert_eq!(posix("\\q")["value"], "q");
+        assert_eq!(posix("\\<")["type"], "Assertion");
+        // (?…) is never special, so a pattern written for Perl does not parse as POSIX.
+        assert!(parse_for("a(?=b)", "posix", false).is_err());
+    }
+
     #[test]
     fn never_panics_on_hostile_input() {
         let samples = [
@@ -1072,6 +1231,7 @@ mod tests {
         for sample in samples {
             let _ = parse(sample, false);
             let _ = parse(sample, true);
+            let _ = parse_for(sample, "posix", false);
         }
     }
 }

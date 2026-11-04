@@ -1,8 +1,8 @@
 // Builds the engine helpers that need compiling (PCRE2, .NET, Java, Go) with
 // whatever toolchains this machine has. The interpreted helpers (Python, Perl,
 // Ruby) need no build, and JavaScript and Rust ship ready to run. The npm
-// package also ships PCRE2 and Go prebuilt as WebAssembly (urdt-pcre2.wasm,
-// urdt-go.wasm), so users rarely need those two.
+// package also ships PCRE2, Go and POSIX prebuilt as WebAssembly (urdt-pcre2.wasm,
+// urdt-go.wasm, urdt-posix.wasm), so users rarely need those three.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -37,10 +37,14 @@ function llvmArchiver() {
   });
 }
 
+function wasip1Target() {
+  const targets = spawnSync('rustup', ['target', 'list', '--installed'], { encoding: 'utf8' });
+  return !targets.error && targets.stdout.split('\n').includes('wasm32-wasip1');
+}
+
 function pcre2WasmToolchain() {
   const headers = WASI_HEADERS.find((dir) => existsSync(path.join(dir, 'stdio.h')));
-  const targets = spawnSync('rustup', ['target', 'list', '--installed'], { encoding: 'utf8' });
-  const hasTarget = !targets.error && targets.stdout.split('\n').includes('wasm32-wasip1');
+  const hasTarget = wasip1Target();
   const clang = spawnSync('clang', ['--version'], { encoding: 'utf8' });
   const archiver = llvmArchiver();
   const missing = [
@@ -77,6 +81,20 @@ const STEPS = [
     finish: (dir) => copyFileSync(
       path.join(dir, 'target', 'wasm32-wasip1', 'release', 'urdt-pcre2.wasm'),
       path.join(dir, 'urdt-pcre2.wasm'),
+    ),
+  },
+  {
+    flavor: 'posix',
+    tool: ['cargo', ['--version']],
+    needs: 'Rust (cargo) and the wasm32-wasip1 target',
+    cwd: 'posix',
+    // musl's POSIX regcomp, from the wasi-libc that Rust's wasm32-wasip1 target
+    // ships: no C compiler needed.
+    prepare: () => (wasip1Target() ? {} : { skip: 'needs the Rust wasm32-wasip1 target (rustup target add wasm32-wasip1)' }),
+    run: ['cargo', ['build', '--release', '--target', 'wasm32-wasip1']],
+    finish: (dir) => copyFileSync(
+      path.join(dir, 'target', 'wasm32-wasip1', 'release', 'urdt-posix.wasm'),
+      path.join(dir, 'urdt-posix.wasm'),
     ),
   },
   {

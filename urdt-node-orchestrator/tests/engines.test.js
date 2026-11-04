@@ -34,13 +34,13 @@ test('write once in JavaScript syntax, run on every flavor', async () => {
 
 test('Python-style named groups translate to every flavor that has backreferences', async () => {
   const out = await runAllFlavors({ pattern: '(?P<w>ab)(?P=w)', source: 'python', target: 'xababx' });
-  // Go (RE2) and Rust (regex) have no backreferences at all, so the translator
-  // refuses them up front, with a reason, instead of handing them a broken pattern.
-  const noBackrefs = new Set(['go', 'rust']);
+  // Go (RE2), Rust (regex) and POSIX ERE have no (working) backreferences, so the
+  // translator refuses them up front, with a reason, instead of handing them a broken pattern.
+  const noBackrefs = new Set(['go', 'rust', 'posix']);
   for (const r of out.results) {
     if (noBackrefs.has(r.flavor)) {
       assert.equal(r.skipped, true, `${r.flavor} should be refused`);
-      assert.match(r.reason, /not supported by (go|rust)/);
+      assert.match(r.reason, /not supported by (go|rust|posix)/);
       continue;
     }
     assert.equal(r.isValid, true, `${r.flavor}: ${r.error?.message}`);
