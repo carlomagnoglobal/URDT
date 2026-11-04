@@ -51,6 +51,7 @@
     "engines/perl/urdt_match.pl",
     "engines/ruby/urdt_match.rb",
     "engines/cpp/urdt_match.cpp",
+    "engines/icu/urdt_match.cpp",
     "engines/go/go.mod",
     "engines/go/main.go",
     "engines/java/UrdtMatch.java",

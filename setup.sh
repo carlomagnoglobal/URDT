@@ -99,6 +99,12 @@ if ! command -v dotnet &> /dev/null; then
     sudo apt-get update -y && sudo apt-get install -y dotnet-sdk-8.0
 fi
 
+# ICU's regex (the icu flavor) is built against the system's libicu.
+if ! pkg-config --exists icu-i18n 2> /dev/null; then
+    info "Installing the ICU development files (libicu-dev)..."
+    sudo apt-get update -y && sudo apt-get install -y libicu-dev pkg-config
+fi
+
 # --- Step 5c: Perl runtime for the Perl engine (core modules JSON::PP and Encode) ---
 if ! perl -MJSON::PP -MEncode -e 1 &> /dev/null; then
     info "Installing Perl runtime..."
@@ -186,7 +192,7 @@ info "Resolving Node.js environment packages..."
     cd urdt-node-orchestrator
     npm install
 
-    # --- Step 9: Build the PCRE2, .NET, Java and Go helpers ---
+    # --- Step 9: Build the PCRE2, POSIX, .NET, Java, C++, ICU and Go helpers ---
     # Same builder the npm package uses (`urdt build-engines`). --strict fails
     # setup if any toolchain is missing.
     info "Building engine helpers..."

@@ -23,6 +23,8 @@ const STOPPED_BY = {
   '.NET': 'its native timeout',
   java: 'its native timeout',
   ruby: 'its native timeout',
+  icu: 'its native timeout',
+  cpp: 'the watchdog',
 };
 
 for (const [flavor, mechanism] of Object.entries(STOPPED_BY)) {

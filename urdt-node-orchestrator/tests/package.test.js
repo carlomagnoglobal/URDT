@@ -30,7 +30,7 @@ test('the packed tarball ships sources and the WASM core, never build outputs or
   ]) {
     assert.ok(files.includes(required), `missing from package: ${required}`);
   }
-  const unwanted = files.filter((f) => /(^tests\/|\/target\/|\/bin\/|\/obj\/|\/out\/|urdt-go$|urdt-cpp$|node_modules|\.test\.ts$)/.test(f));
+  const unwanted = files.filter((f) => /(^tests\/|\/target\/|\/bin\/|\/obj\/|\/out\/|urdt-go$|urdt-cpp$|urdt-icu$|node_modules|\.test\.ts$)/.test(f));
   assert.deepEqual(unwanted, []);
 });
 

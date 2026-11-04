@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-export const FLAVORS = Object.freeze(['javascript', 'pcre2', 'perl', 'python', '.NET', 'java', 'ruby', 'go', 'rust', 'posix', 'cpp']);
+export const FLAVORS = Object.freeze(['javascript', 'pcre2', 'perl', 'python', '.NET', 'java', 'ruby', 'go', 'rust', 'posix', 'cpp', 'icu']);
 
 // Canonical flags are i (ignore case), m (multiline), s (dot matches newline), x (extended).
 // JavaScript has no extended mode, so x is rejected for it rather than silently ignored.
@@ -23,6 +23,8 @@ export const FLAG_SUPPORT = Object.freeze({
   posix: new Set(['i', 'm']),
   // C++ std::regex (ECMAScript grammar): icase and multiline only.
   cpp: new Set(['i', 'm']),
+  // ICU (uregex): UREGEX_CASE_INSENSITIVE, MULTILINE, DOTALL and COMMENTS.
+  icu: new Set(['i', 'm', 's', 'x']),
 });
 
 export const MAX_MATCHES = 10_000;
@@ -31,7 +33,7 @@ export const MATCH_TIMEOUT_MS = 200;
 // Helper processes are started once and reused, so startup is budgeted
 // separately and never counts against MATCH_TIMEOUT_MS.
 export const STARTUP_TIMEOUT_MS = 15_000;
-// Engines with their own limit (.NET, Java, Ruby, PCRE2) stop at the deadline
+// Engines with their own limit (.NET, Java, Ruby, ICU, PCRE2) stop at the deadline
 // and keep running. The watchdog kills any helper still busy this long after it.
 export const WATCHDOG_GRACE_MS = 50;
 

@@ -17,7 +17,8 @@ use crate::syntax::{self, Node, Token};
 /// Flavors the engine knows about.
 /// `posix` is POSIX ERE (regcomp with REG_EXTENDED), as musl implements it.
 /// `cpp` is C++ std::regex with the ECMAScript grammar, as libstdc++ implements it.
-pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET", "java", "ruby", "go", "rust", "posix", "cpp"];
+/// `icu` is ICU's regex (MySQL 8, Swift's NSRegularExpression, R's stringi, Android).
+pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET", "java", "ruby", "go", "rust", "posix", "cpp", "icu"];
 
 pub fn check_flavor(flavor: &str) -> Result<(), String> {
     if FLAVORS.contains(&flavor) {

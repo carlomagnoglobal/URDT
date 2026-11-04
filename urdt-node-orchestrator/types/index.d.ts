@@ -1,6 +1,6 @@
 // Type declarations for @urdt/core. The implementation is plain JavaScript in src/.
 
-export type Flavor = 'javascript' | 'pcre2' | 'perl' | 'python' | '.NET' | 'java' | 'ruby' | 'go' | 'rust' | 'posix' | 'cpp';
+export type Flavor = 'javascript' | 'pcre2' | 'perl' | 'python' | '.NET' | 'java' | 'ruby' | 'go' | 'rust' | 'posix' | 'cpp' | 'icu';
 export type FlavorOrAll = Flavor | 'all';
 
 /** All nine flavors, in URDT's order. */
