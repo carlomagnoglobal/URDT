@@ -6,3 +6,4 @@ export { explainPattern, renderExplanation } from './explain.js';
 export { handleRequest, handleRequests, normalizeRequest } from './request.js';
 export { doctor, renderDoctor } from './doctor.js';
 export { buildEngines } from './build-engines.js';
+export { startServer } from './serve.js';

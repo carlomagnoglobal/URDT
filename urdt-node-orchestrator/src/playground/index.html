@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>URDT Playground</title>
+<style>
+:root {
+  --bg: #f6f6f3; --panel: #ffffff; --ink: #1c1d1f; --muted: #6b6e75; --line: #e3e3de;
+  --accent: #3d5afe; --accent-ink: #ffffff; --accent-soft: #e8ecff;
+  --ok: #1b7f4b; --ok-soft: #e3f4ea; --warn: #9a6200; --warn-soft: #fdf1da;
+  --bad: #b3261e; --bad-soft: #fbe6e4; --skip: #6b6e75; --skip-soft: #eeeeea;
+  --hit: #ffe27a; --hit-alt: #ffd0a8; --hit-ink: #1c1d1f; --span: #c9d3ff;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121315; --panel: #1b1c1f; --ink: #e9e9e6; --muted: #9a9ca3; --line: #2c2e33;
+    --accent: #8c9eff; --accent-ink: #10132b; --accent-soft: #23284a;
+    --ok: #6fd39c; --ok-soft: #173326; --warn: #f0b75a; --warn-soft: #362a12;
+    --bad: #ff8a80; --bad-soft: #3a1c1a; --skip: #9a9ca3; --skip-soft: #26272b;
+    --hit: #6b5a12; --hit-alt: #6e3f1c; --hit-ink: #fff7d6; --span: #34407a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121315; --panel: #1b1c1f; --ink: #e9e9e6; --muted: #9a9ca3; --line: #2c2e33;
+  --accent: #8c9eff; --accent-ink: #10132b; --accent-soft: #23284a;
+  --ok: #6fd39c; --ok-soft: #173326; --warn: #f0b75a; --warn-soft: #362a12;
+  --bad: #ff8a80; --bad-soft: #3a1c1a; --skip: #9a9ca3; --skip-soft: #26272b;
+  --hit: #6b5a12; --hit-alt: #6e3f1c; --hit-ink: #fff7d6; --span: #34407a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); }
+main { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
+header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+header h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+header h1 span { color: var(--accent); }
+header p { margin: 0; color: var(--muted); flex: 1; min-width: 220px; }
+button, select, input, textarea { font: inherit; color: inherit; }
+.ghost { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px; cursor: pointer; color: var(--muted); display: inline-flex; }
+.ghost svg { width: 18px; height: 18px; }
+.ghost:hover { color: var(--ink); border-color: var(--muted); }
+
+.editor { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 14px; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+label.field { display: grid; gap: 4px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+select, input[type="number"] { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+input[type="number"] { width: 90px; }
+.flags { display: flex; gap: 6px; }
+.flag { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 32px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); cursor: pointer; font-family: var(--mono); user-select: none; }
+.flag[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.flag:disabled { opacity: 0.35; cursor: not-allowed; }
+.pattern-box { display: flex; align-items: center; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
+.pattern-box:focus-within, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.pattern-box .slash { color: var(--muted); font: 20px var(--mono); }
+.pattern-field { position: relative; flex: 1; min-width: 0; }
+#pattern, #mirror { font: 18px/1.4 var(--mono); padding: 12px 0; letter-spacing: 0; }
+#pattern { position: relative; width: 100%; border: 0; background: none; outline: none; }
+/* Sits behind the input and marks the part of the pattern being explained. */
+#mirror { position: absolute; inset: 0; white-space: pre; overflow: hidden; color: transparent; pointer-events: none; }
+#mirror mark { background: var(--span); color: transparent; border-radius: 3px; }
+textarea { width: 100%; min-height: 96px; resize: vertical; background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 12px; font: 14px/1.6 var(--mono); }
+
+.status { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 22px 0 12px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px; font-size: 13px; background: var(--skip-soft); color: var(--skip); }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.tabs { margin-left: auto; display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.tabs button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; cursor: pointer; color: var(--muted); }
+.tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--ink); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.card.source { border-color: var(--accent); }
+.card h2 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.card h2 .time { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tag { font-size: 11px; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 0 6px; font-weight: 500; }
+code, .code { font-family: var(--mono); font-size: 13px; }
+.translated { background: var(--bg); border-radius: 8px; padding: 6px 8px; overflow-wrap: anywhere; }
+.note { font-size: 13px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); }
+.note.warn { border-color: var(--warn); color: var(--warn); }
+.note.bad { border-color: var(--bad); color: var(--bad); }
+.note.rewrite { border-color: var(--accent); }
+.text { font: 13px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border-radius: 8px; padding: 6px 8px; max-height: 180px; overflow: auto; }
+.text mark { background: var(--hit); color: var(--hit-ink); border-radius: 2px; }
+.text mark.alt { background: var(--hit-alt); }
+.text mark.empty { display: inline-block; width: 2px; height: 1.1em; vertical-align: text-bottom; background: var(--warn); }
+.groups { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.groups code { color: var(--ink); }
+.caret { font: 13px/1.5 var(--mono); white-space: pre; overflow-x: auto; background: var(--bg); border-radius: 8px; padding: 6px 8px; }
+.caret .at { color: var(--bad); }
+
+.explain { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+.explain ul { list-style: none; margin: 0; padding-left: 18px; border-left: 1px dashed var(--line); }
+.explain > ul { border: 0; padding-left: 0; }
+.explain li > div { display: grid; grid-template-columns: minmax(80px, max-content) 1fr; gap: 4px 14px; padding: 6px 8px; border-radius: 8px; cursor: default; }
+.explain li > div:hover, .explain li > div:focus { background: var(--accent-soft); outline: none; }
+.explain .what { overflow-wrap: anywhere; }
+.explain .notes { grid-column: 2; display: grid; gap: 2px; }
+.empty-state { color: var(--muted); padding: 24px; text-align: center; }
+footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
+@media (max-width: 520px) {
+  .grid { grid-template-columns: 1fr; }
+  .tabs { margin-left: 0; }
+  .explain li > div { grid-template-columns: 1fr; }
+  .explain .notes { grid-column: 1; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>URDT <span>Playground</span></h1>
+    <p>Write a pattern once, in its own flavor's syntax. It is translated to every flavor and run on each real engine.</p>
+    <button class="ghost" id="theme" type="button" title="Switch light / dark" aria-label="Switch light / dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+  </header>
+
+  <section class="editor" aria-label="Pattern">
+    <div class="row">
+      <label class="field">Written in
+        <select id="source"></select>
+      </label>
+      <div class="field" style="display:grid;gap:4px">
+        <span style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em">Flags</span>
+        <div class="flags" id="flags"></div>
+      </div>
+      <label class="field">Budget (ms)
+        <input type="number" id="timeout" min="10" max="5000" step="10" value="200">
+      </label>
+    </div>
+    <div class="pattern-box">
+      <span class="slash" aria-hidden="true">/</span>
+      <div class="pattern-field">
+        <div id="mirror" aria-hidden="true"></div>
+        <input id="pattern" spellcheck="false" autocomplete="off" aria-label="Regular expression" placeholder="(?<year>\d{4})-(\d\d)">
+      </div>
+      <span class="slash" aria-hidden="true">/</span>
+    </div>
+    <label class="field">Test text
+      <textarea id="target" spellcheck="false" placeholder="Text to match against"></textarea>
+    </label>
+  </section>
+
+  <div class="status">
+    <span id="summary" class="pill">Type a pattern</span>
+    <span id="validity" class="pill" hidden></span>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tab-flavors" aria-selected="true" aria-controls="view-flavors">Flavors</button>
+      <button role="tab" id="tab-explain" aria-selected="false" aria-controls="view-explain">Explain</button>
+    </div>
+  </div>
+
+  <section id="view-flavors" role="tabpanel" aria-labelledby="tab-flavors"><div class="grid" id="grid"></div></section>
+  <section id="view-explain" role="tabpanel" aria-labelledby="tab-explain" hidden><div class="explain" id="explain"></div></section>
+
+  <footer>Runs locally on this machine. Hover a part of the explanation to mark it in the pattern. The address bar keeps the pattern, so you can bookmark or share it.</footer>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) if (child != null) node.append(child);
+  return node;
+};
+
+const state = { flavors: [], flagSupport: {}, flags: new Set(), source: 'pcre2', seq: 0, explanation: null };
+const ALL_FLAGS = ['i', 'm', 's', 'x'];
+const FLAG_TITLES = { i: 'ignore case', m: 'multiline: ^ and $ at line breaks', s: 'dot matches newline', x: 'extended: ignore whitespace and # comments' };
+
+// --- Theme -----------------------------------------------------------------
+$('theme').addEventListener('click', () => {
+  const dark = document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === 'dark'
+    : matchMedia('(prefers-color-scheme: dark)').matches;
+  document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+});
+
+// --- Controls --------------------------------------------------------------
+function renderFlags() {
+  const allowed = new Set(state.flagSupport[state.source] ?? []);
+  for (const f of [...state.flags]) if (!allowed.has(f)) state.flags.delete(f);
+  $('flags').replaceChildren(...ALL_FLAGS.map((f) => {
+    const button = el('button', {
+      class: 'flag', type: 'button', text: f, 'aria-pressed': String(state.flags.has(f)),
+      title: allowed.has(f) ? FLAG_TITLES[f] : `${state.source} has no ${f} flag`,
+    });
+    if (!allowed.has(f)) button.disabled = true;
+    button.addEventListener('click', () => {
+      state.flags.has(f) ? state.flags.delete(f) : state.flags.add(f);
+      renderFlags();
+      schedule();
+    });
+    return button;
+  }));
+}
+
+function readHash() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (params.has('p')) $('pattern').value = params.get('p');
+  if (params.has('t')) $('target').value = params.get('t');
+  if (state.flavors.includes(params.get('src'))) state.source = params.get('src');
+  if (params.has('f')) state.flags = new Set([...params.get('f')].filter((f) => ALL_FLAGS.includes(f)));
+}
+
+function writeHash() {
+  const params = new URLSearchParams({ src: state.source, f: [...state.flags].join(''), p: $('pattern').value, t: $('target').value });
+  history.replaceState(null, '', `#${params}`);
+}
+
+// --- Requests --------------------------------------------------------------
+let timer;
+function schedule() {
+  clearTimeout(timer);
+  timer = setTimeout(run, 220);
+}
+
+async function run() {
+  writeHash();
+  const pattern = $('pattern').value;
+  if (!pattern) {
+    $('summary').className = 'pill';
+    $('summary').textContent = 'Type a pattern';
+    $('validity').hidden = true;
+    $('grid').replaceChildren(el('div', { class: 'empty-state', text: 'Each flavor appears here once there is a pattern.' }));
+    $('explain').replaceChildren(el('div', { class: 'empty-state', text: 'The explanation appears here once there is a pattern.' }));
+    state.explanation = null;
+    paintRuler();
+    return;
+  }
+  const flags = [...state.flags].sort().join('');
+  const timeoutMs = Math.max(10, Math.min(5000, Number.parseInt($('timeout').value, 10) || 200));
+  const common = { pattern, flags, source: state.source };
+  const seq = ++state.seq;
+  $('summary').textContent = 'Running…';
+  let body;
+  try {
+    const res = await fetch('/api/request', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([
+        { ...common, mode: 'match', flavor: 'all', targetText: $('target').value, timeoutMs },
+        { ...common, mode: 'explain', flavor: state.source },
+      ]),
+    });
+    body = await res.json();
+    if (!res.ok) throw new Error(body.error ?? res.statusText);
+  } catch (err) {
+    if (seq !== state.seq) return;
+    $('summary').className = 'pill bad';
+    $('summary').textContent = `Could not reach the server: ${err.message}`;
+    return;
+  }
+  if (seq !== state.seq) return; // a newer edit is already on its way
+  const [all, explanation] = body;
+  state.explanation = explanation;
+  renderResults(all);
+  renderExplanation(explanation);
+  paintRuler();
+}
+
+// --- Results ---------------------------------------------------------------
+const canonical = (r) => JSON.stringify((r.matches ?? []).map((m) => [m.value, m.index,
+  Object.entries(m.groups ?? {}).sort(([a], [b]) => a.localeCompare(b))]));
+
+function renderResults(all) {
+  const source = all.results.find((r) => r.flavor === state.source);
+  const ran = all.results.filter((r) => !r.skipped);
+  const skipped = all.results.filter((r) => r.skipped);
+  const same = source?.isValid ? ran.filter((r) => r.isValid && canonical(r) === canonical(source)) : [];
+
+  const summary = $('summary');
+  if (!source?.isValid) {
+    summary.className = 'pill bad';
+    summary.textContent = source?.timedOut ? `Timed out in ${state.source}` : `Not valid ${state.source}`;
+  } else {
+    const n = source.matches.length;
+    const differ = ran.length - same.length;
+    summary.className = `pill ${differ ? 'warn' : 'ok'}`;
+    summary.textContent = `${n} match${n === 1 ? '' : 'es'} · ${same.length} of ${ran.length} flavors agree${skipped.length ? ` · ${skipped.length} can't express it` : ''}`;
+  }
+  const validity = $('validity');
+  const invalid = ran.filter((r) => !r.isValid).map((r) => r.flavor);
+  validity.hidden = invalid.length === 0 || !source?.isValid;
+  validity.className = 'pill bad';
+  validity.textContent = `fails in ${invalid.join(', ')}`;
+
+  $('grid').replaceChildren(...all.results.map((r) => card(r, source, all.pattern)));
+}
+
+function badge(r, source) {
+  if (r.skipped) return el('span', { class: 'pill', text: source?.isValid === false ? 'skipped' : 'not expressible' });
+  if (r.timedOut) return el('span', { class: 'pill bad', text: 'timed out' });
+  if (!r.isValid) return el('span', { class: 'pill bad', text: 'invalid' });
+  const n = r.matches.length;
+  const label = `${n}${r.truncated ? '+' : ''} match${n === 1 ? '' : 'es'}`;
+  if (r.flavor === state.source || !source?.isValid) return el('span', { class: 'pill ok', text: label });
+  return canonical(r) === canonical(source)
+    ? el('span', { class: 'pill ok', text: `${label} · same` })
+    : el('span', { class: 'pill warn', text: `${label} · differs` });
+}
+
+function card(r, source, sourcePattern) {
+  const head = el('h2', {}, r.flavor, r.flavor === state.source ? el('span', { class: 'tag', text: 'source' }) : null, badge(r, source),
+    r.metrics ? el('span', { class: 'time', text: `${r.metrics.executionTimeMs.toFixed(2)} ms` }) : null);
+  const parts = [head];
+  if (r.skipped) {
+    parts.push(el('div', { class: 'note', text: r.reason }));
+    return el('article', { class: 'card' }, parts);
+  }
+  if (r.pattern !== sourcePattern || r.flags !== [...state.flags].sort().join('')) {
+    parts.push(el('div', { class: 'translated code', title: 'the pattern as this flavor runs it' },
+      `/${r.pattern}/${r.flags ?? ''}`));
+  }
+  for (const w of r.translation?.rewrites ?? []) parts.push(el('div', { class: 'note rewrite', text: describe(w) }));
+  for (const w of r.translation?.warnings ?? []) parts.push(el('div', { class: 'note warn', text: describe(w) }));
+  if (!r.isValid) {
+    parts.push(el('div', { class: 'note bad', text: r.error?.message ?? 'invalid' }));
+    if (r.error?.indexSource === 'engine' || r.error?.indexSource === 'core') parts.push(caret(r.pattern, r.error.index));
+  } else {
+    parts.push(highlighted($('target').value, r.matches));
+    const groups = groupLines(r.matches, sourcePattern);
+    if (groups) parts.push(groups);
+  }
+  return el('article', { class: `card${r.flavor === state.source ? ' source' : ''}` }, parts);
+}
+
+const describe = (note) => (typeof note === 'string' ? note : note.message ?? note.description ?? JSON.stringify(note));
+
+function caret(pattern, index) {
+  const at = Math.max(0, Math.min(index, pattern.length));
+  return el('div', { class: 'caret', title: `position ${at}` }, pattern, '\n', ' '.repeat(at), el('span', { class: 'at', text: '^' }));
+}
+
+function highlighted(text, matches) {
+  const box = el('div', { class: 'text' });
+  if (!text) {
+    box.append(el('span', { style: 'color:var(--muted)', text: '(no test text)' }));
+    return box;
+  }
+  let cursor = 0;
+  matches.slice(0, 500).forEach((m, i) => {
+    if (m.index < cursor) return;
+    box.append(text.slice(cursor, m.index));
+    box.append(m.value.length
+      ? el('mark', { class: i % 2 ? 'alt' : '', title: `match ${i + 1} at ${m.index}`, text: m.value })
+      : el('mark', { class: 'empty', title: `empty match ${i + 1} at ${m.index}` }));
+    cursor = m.index + m.value.length;
+  });
+  box.append(text.slice(cursor));
+  return box;
+}
+
+// Engines return groups in their own order; list them as the pattern does.
+function groupLines(matches, pattern) {
+  const named = matches.filter((m) => Object.keys(m.groups ?? {}).length);
+  if (!named.length) return null;
+  const at = (name) => {
+    const i = pattern.search(new RegExp(`[<']${name}[>']`));
+    return i < 0 ? Infinity : i;
+  };
+  const rows = named.slice(0, 4).map((m) => el('div', {}, `#${matches.indexOf(m) + 1} `,
+    ...Object.entries(m.groups).sort(([a], [b]) => at(a) - at(b)).flatMap(([name, value], i) => [i ? ', ' : '', `${name} = `,
+      el('code', { text: value === null ? 'null' : JSON.stringify(value) })])));
+  if (named.length > 4) rows.push(el('div', { text: `… ${named.length - 4} more` }));
+  return el('div', { class: 'groups' }, rows);
+}
+
+// --- Explanation -----------------------------------------------------------
+function renderExplanation(e) {
+  const box = $('explain');
+  if (!e.ok) {
+    box.replaceChildren(el('div', { class: 'empty-state', text: e.error?.message ?? 'This pattern cannot be explained.' }));
+    return;
+  }
+  box.replaceChildren(el('ul', {}, e.parts.map(part)));
+}
+
+function part(p) {
+  const row = el('div', { tabindex: '0' },
+    el('code', { text: p.text }),
+    el('span', { class: 'what', text: p.description }),
+    p.notes?.length ? el('div', { class: 'notes' }, p.notes.map((n) => el('div', { class: 'note warn', text: n }))) : null);
+  const show = () => paintRuler(p.span);
+  row.addEventListener('mouseenter', show);
+  row.addEventListener('focus', show);
+  row.addEventListener('mouseleave', () => paintRuler());
+  row.addEventListener('blur', () => paintRuler());
+  return el('li', {}, row, p.children?.length ? el('ul', {}, p.children.map(part)) : null);
+}
+
+/** Mark `span` [start, end) of the pattern, behind the input's own text. */
+function paintRuler(span) {
+  const pattern = $('pattern').value;
+  const mirror = $('mirror');
+  if (!span || !state.explanation) {
+    mirror.textContent = '';
+    return;
+  }
+  const [start, end] = span;
+  mirror.replaceChildren(pattern.slice(0, start), el('mark', { text: pattern.slice(start, end) }), pattern.slice(end));
+  mirror.scrollLeft = $('pattern').scrollLeft;
+}
+
+// --- Tabs ------------------------------------------------------------------
+for (const name of ['flavors', 'explain']) {
+  $(`tab-${name}`).addEventListener('click', () => {
+    for (const other of ['flavors', 'explain']) {
+      $(`tab-${other}`).setAttribute('aria-selected', String(other === name));
+      $(`view-${other}`).hidden = other !== name;
+    }
+  });
+}
+
+// --- Start -----------------------------------------------------------------
+const info = await (await fetch('/api/flavors')).json();
+state.flavors = info.flavors;
+state.flagSupport = info.flags;
+$('timeout').value = info.timeoutMs;
+$('source').replaceChildren(...state.flavors.map((f) => el('option', { value: f, text: f })));
+if (!location.hash) {
+  $('pattern').value = '(?<year>\\d{4})-(?<month>\\d\\d)(?=\\b)';
+  $('target').value = 'Released 2024-05, patched 2024-11; next: ٢٠٢٥-01.';
+}
+readHash();
+$('source').value = state.source;
+$('source').addEventListener('change', () => { state.source = $('source').value; renderFlags(); schedule(); });
+for (const id of ['pattern', 'target', 'timeout']) $(id).addEventListener('input', schedule);
+$('pattern').addEventListener('scroll', () => { $('mirror').scrollLeft = $('pattern').scrollLeft; });
+window.addEventListener('hashchange', () => { readHash(); $('source').value = state.source; renderFlags(); run(); });
+renderFlags();
+run();
+</script>
+</body>
+</html>

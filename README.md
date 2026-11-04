@@ -6,7 +6,28 @@ flavor, and reports where the flavors disagree.
 
 ```bash
 node urdt-node-orchestrator/src/cli.js -p '(?<y>\d{4})-(?<m>\d{2})' -t 'Released 2024-05' -F all
+node urdt-node-orchestrator/src/cli.js serve      # the playground: http://127.0.0.1:4870/
 ```
+
+## Playground
+
+`urdt serve` opens a local web page for designing a pattern. Type it once, in
+the syntax of the flavor you write in, and every flavor updates as you type:
+
+- **Side by side:** each flavor shows its translated pattern, the rewrites and
+  warnings, its matches highlighted in the text, named groups, and timing.
+  Each one is marked *same* or *differs* against the source flavor.
+- **Errors:** an invalid pattern shows the engine's message and a caret at the
+  position. A flavor that can't express the pattern says why.
+- **Explain tab:** a plain-language breakdown. Hover a part to mark it in the
+  pattern.
+- **Shareable:** the address bar keeps the pattern, flags and text.
+
+![The URDT playground: one PCRE2 pattern run on nine flavors](docs/playground.png)
+
+It runs on 127.0.0.1 only and has no dependencies. It rejects requests from
+other websites: other `Host` headers and non-JSON posts. Use `--port <n>` to
+change the port.
 
 ## Flavors
 
@@ -368,6 +389,7 @@ node src/cli.js -p '(?P<w>ab)(?P=w)' -t 'xababx' -F all -s python
 | `--verbose` | Also print the breakdown to stderr; stdout stays JSON |
 | `--timeout` | Match time budget per flavor, in milliseconds (default `200`) |
 | `doctor [--json]` | Subcommand: which flavors are ready here, and how to fix the rest |
+| `serve [--port 4870] [--host 127.0.0.1]` | Subcommand: the playground, a local web page that runs a pattern on every flavor |
 | `build-engines [--strict] [--only …]` | Subcommand: build the .NET and Java helpers, and PCRE2 and Go, which also ship prebuilt. `--only pcre2,go` builds just those |
 | `--request <file>` | Read a JSON request, or an array of them, from a file (`-` for stdin) |
 

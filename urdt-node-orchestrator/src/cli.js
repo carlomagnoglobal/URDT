@@ -6,6 +6,7 @@
 //   node src/cli.js -p '(?<y>\d{4})' -F python --explain
 //   node src/cli.js doctor [--json]          which flavors are ready, and how to fix the rest
 //   node src/cli.js build-engines [--strict] [--only pcre2,go]  build the PCRE2, .NET, Java and Go helpers
+//   node src/cli.js serve [--port 4870] [--host 127.0.0.1]  the playground, in a browser
 import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
 import { FLAVORS } from './engines/common.js';
@@ -28,6 +29,26 @@ if (subcommand === 'build-engines') {
   const results = buildEngines({ only });
   const ok = results.every((r) => r.status === 'built') || (!rest.includes('--strict') && !results.some((r) => r.status === 'failed'));
   process.exit(ok ? 0 : 1);
+}
+if (subcommand === 'serve') {
+  const option = (name, fallback) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : fallback);
+  const port = Number.parseInt(option('--port', process.env.PORT ?? '4870'), 10);
+  const { startServer } = await import('./serve.js');
+  try {
+    const { url } = await startServer({ port, host: option('--host', '127.0.0.1') });
+    console.error(`URDT playground: ${url}  (Ctrl+C to stop)`);
+  } catch (err) {
+    console.error(err.code === 'EADDRINUSE' ? `port ${port} is in use; try --port <another>` : err.message);
+    process.exit(1);
+  }
+  const stop = async () => {
+    const { stopHelpers } = await import('./engines/subprocess.js');
+    stopHelpers();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  await new Promise(() => {}); // serve until stopped; the open server keeps Node running
 }
 
 const program = new Command();

@@ -7,6 +7,7 @@ engines: JavaScript, PCRE2, Perl, Python, .NET, Java, Ruby, Go and Rust.
 npm install @urdt/core
 npx urdt doctor          # which flavors are ready here, and how to fix the rest
 npx urdt build-engines   # build the .NET and Java helpers
+npx urdt serve           # the playground: every flavor side by side, in a browser
 ```
 
 JavaScript, Rust, PCRE2 and Go work right away, with nothing but Node. Rust,
