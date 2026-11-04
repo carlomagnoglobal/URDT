@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-export const FLAVORS = Object.freeze(['javascript', 'pcre2', 'perl', 'python', '.NET']);
+export const FLAVORS = Object.freeze(['javascript', 'pcre2', 'perl', 'python', '.NET', 'java', 'ruby', 'go', 'rust']);
 
 // Canonical flags are i (ignore case), m (multiline), s (dot matches newline), x (extended).
 // JavaScript has no extended mode, so x is rejected for it rather than silently ignored.
@@ -12,6 +12,12 @@ export const FLAG_SUPPORT = Object.freeze({
   perl: new Set(['i', 'm', 's', 'x']),
   python: new Set(['i', 'm', 's', 'x']),
   '.NET': new Set(['i', 'm', 's', 'x']),
+  java: new Set(['i', 'm', 's', 'x']),
+  // Ruby's ^ and $ are always line-based, so m has no meaning there and is rejected.
+  ruby: new Set(['i', 's', 'x']),
+  // Go's RE2 has no extended (x) mode.
+  go: new Set(['i', 'm', 's']),
+  rust: new Set(['i', 'm', 's', 'x']),
 });
 
 export const MAX_MATCHES = 10_000;

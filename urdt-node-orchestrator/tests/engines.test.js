@@ -32,9 +32,15 @@ test('write once in JavaScript syntax, run on every flavor', async () => {
   assert.equal(out.consensus.agreeOnValidity, true);
 });
 
-test('Python-style named groups translate to every other flavor', async () => {
+test('Python-style named groups translate to every flavor that has backreferences', async () => {
   const out = await runAllFlavors({ pattern: '(?P<w>ab)(?P=w)', source: 'python', target: 'xababx' });
+  // Go (RE2) and Rust (regex) have no backreferences at all, so they must reject the pattern.
+  const noBackrefs = new Set(['go', 'rust']);
   for (const r of out.results) {
+    if (noBackrefs.has(r.flavor)) {
+      assert.equal(r.isValid, false, `${r.flavor} should reject backreferences`);
+      continue;
+    }
     assert.equal(r.isValid, true, `${r.flavor}: ${r.error?.message}`);
     assert.deepEqual(values(r), ['abab'], r.flavor);
   }
@@ -88,4 +94,24 @@ test('catastrophic backtracking is stopped by the 200ms budget', async () => {
   const r = await runJavaScript('(a+)+$', '', 'a'.repeat(32) + '!', { timeoutMs: 200 });
   assert.equal(r.isValid, false);
   assert.match(r.error.message, /exceeded 200ms/);
+});
+
+test('Ruby rejects the m flag, because its anchors are always line-based', async () => {
+  const r = await runEngine('ruby', { pattern: 'a', flags: 'm', target: 'a' });
+  assert.equal(r.isValid, false);
+  assert.match(r.error.message, /'m'/);
+});
+
+test('Go has no extended mode, so x is rejected there', async () => {
+  const r = await runEngine('go', { pattern: 'a', flags: 'x', target: 'a' });
+  assert.equal(r.isValid, false);
+});
+
+test('Rust, Java, Ruby and Go match the same text as the older flavors', async () => {
+  for (const flavor of ['rust', 'java', 'ruby', 'go']) {
+    const r = await runEngine(flavor, { pattern: '(?<y>\\d{4})', target: 'in 2024 and 1999' });
+    assert.equal(r.isValid, true, `${flavor}: ${r.error?.message}`);
+    assert.deepEqual(values(r), ['2024', '1999'], flavor);
+    assert.equal(r.matches[0].groups.y, '2024', flavor);
+  }
 });

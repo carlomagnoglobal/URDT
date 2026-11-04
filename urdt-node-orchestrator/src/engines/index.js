@@ -5,15 +5,39 @@ import path from 'node:path';
 import { ENGINE_DIR, FLAVORS, checkFlags, failure } from './common.js';
 import { runJavaScript } from './javascript.js';
 import { runHelper } from './subprocess.js';
-import { transpile_pattern } from '../../native/urdt-wasm/urdt_core_rs.js';
+import { transpile_pattern, match_pattern } from '../../native/urdt-wasm/urdt_core_rs.js';
+import { unifiedResult } from './common.js';
 
 const PYTHON = process.env.URDT_PYTHON ?? 'python3';
 const PERL = process.env.URDT_PERL ?? 'perl';
+const JAVA = process.env.URDT_JAVA ?? 'java';
+const RUBY = process.env.URDT_RUBY ?? 'ruby';
+const GO_BIN = path.join(ENGINE_DIR, 'go', 'urdt-go');
+const JAVA_CLASSES = path.join(ENGINE_DIR, 'java', 'out');
 const PCRE2_BIN = path.join(ENGINE_DIR, 'pcre2', 'target', 'release', 'urdt-pcre2');
 const DOTNET_DLL = path.join(ENGINE_DIR, 'dotnet', 'bin', 'urdt-dotnet.dll');
 
+// The Rust engine is compiled into the WASM core, so it runs in-process.
+function runRust({ pattern, flags, target }) {
+  const flagError = checkFlags('rust', flags);
+  if (flagError) return Promise.resolve(failure('rust', flagError));
+  const started = performance.now();
+  const body = JSON.parse(match_pattern(pattern, flags, target));
+  const elapsed = performance.now() - started;
+  return Promise.resolve(unifiedResult('rust', {
+    isValid: body.isValid,
+    error: body.error ? { message: body.error, index: 0 } : null,
+    matches: body.matches,
+    truncated: body.truncated,
+  }, elapsed));
+}
+
 const ENGINES = {
   javascript: ({ pattern, flags, target }) => runJavaScript(pattern, flags, target),
+  rust: runRust,
+  java: (req) => runHelper({ flavor: 'java', command: JAVA, args: ['-cp', JAVA_CLASSES, 'UrdtMatch'], ...req }),
+  ruby: (req) => runHelper({ flavor: 'ruby', command: RUBY, args: [path.join(ENGINE_DIR, 'ruby', 'urdt_match.rb')], ...req }),
+  go: (req) => runHelper({ flavor: 'go', command: GO_BIN, args: [], ...req }),
   pcre2: (req) => runHelper({ flavor: 'pcre2', command: PCRE2_BIN, args: [], ...req }),
   perl: (req) => runHelper({
     flavor: 'perl',

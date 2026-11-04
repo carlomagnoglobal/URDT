@@ -4,7 +4,7 @@
 //! cannot be expressed in the target flavor returns `Err` instead of guessing.
 
 /// Flavors the engine knows about.
-pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET"];
+pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET", "java", "ruby", "go", "rust"];
 
 pub fn check_flavor(flavor: &str) -> Result<(), String> {
     if FLAVORS.contains(&flavor) {
@@ -174,6 +174,6 @@ mod tests {
     #[test]
     fn unsupported_target_is_an_error() {
         assert!(transpile_pattern("(?>a)", "pcre2", "javascript").is_err());
-        assert!(transpile_pattern("a", "ruby", "javascript").is_err());
+        assert!(transpile_pattern("a", "cobol", "javascript").is_err());
     }
 }

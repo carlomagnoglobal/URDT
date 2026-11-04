@@ -101,6 +101,16 @@ if ! perl -MJSON::PP -MEncode -e 1 &> /dev/null; then
     sudo apt-get update -y && sudo apt-get install -y perl
 fi
 
+# --- Step 5d: Java 21, Go and Ruby runtimes for the Java, Go and Ruby engines ---
+MISSING_PKGS=()
+command -v javac &> /dev/null || MISSING_PKGS+=(openjdk-21-jdk-headless)
+command -v go &> /dev/null || MISSING_PKGS+=(golang-go)
+command -v ruby &> /dev/null || MISSING_PKGS+=(ruby)
+if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+    info "Installing engine runtimes: ${MISSING_PKGS[*]}"
+    sudo apt-get update -y && sudo apt-get install -y "${MISSING_PKGS[@]}"
+fi
+
 # --- Step 6: Scaffold Essential Subsystem Manifests if missing ---
 if [ ! -f "urdt-core-rs/Cargo.toml" ]; then
     info "Creating default minimal Cargo.toml for compilation target..."
@@ -186,6 +196,10 @@ info "Building PCRE2 engine helper..."
 (cd urdt-node-orchestrator/engines/pcre2 && cargo build --release)
 info "Building .NET engine helper..."
 (cd urdt-node-orchestrator/engines/dotnet && dotnet build -c Release -o bin)
+info "Compiling Java engine helper..."
+javac -d urdt-node-orchestrator/engines/java/out urdt-node-orchestrator/engines/java/UrdtMatch.java
+info "Building Go engine helper..."
+(cd urdt-node-orchestrator/engines/go && go build -o urdt-go .)
 
 # --- Step 9b: Cross-flavor test suite (JavaScript, PCRE2, Python, .NET) ---
 info "Running cross-flavor test suite..."

@@ -156,3 +156,5 @@ urdt-node-orchestrator/native/urdt-wasm/
 urdt-node-orchestrator/engines/pcre2/target/
 urdt-node-orchestrator/engines/dotnet/bin/
 urdt-node-orchestrator/engines/dotnet/obj/
+urdt-node-orchestrator/engines/java/out/
+urdt-node-orchestrator/engines/go/urdt-go
