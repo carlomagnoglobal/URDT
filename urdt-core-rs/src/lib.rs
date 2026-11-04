@@ -6,6 +6,7 @@
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+mod explain;
 mod features;
 mod matcher;
 mod semantics;
@@ -112,6 +113,21 @@ pub fn analyze_pattern(pattern: &str, flavor: &str, flags: &str) -> String {
 #[wasm_bindgen]
 pub fn feature_support() -> String {
     to_json(features::matrix_json())
+}
+
+/// Explain `pattern` as `flavor` reads it, part by part, with notes on where
+/// other flavors differ. Returns `{ ok: true, pattern, flavor, flags, parts }`
+/// or `{ ok: false, error: { message, index } }`.
+#[wasm_bindgen]
+pub fn explain_pattern(pattern: &str, flavor: &str, flags: &str) -> String {
+    match explain::explain(pattern, flavor, flags) {
+        Ok(explanation) => {
+            let mut value = json!(explanation);
+            value["ok"] = json!(true);
+            to_json(value)
+        }
+        Err((message, index)) => to_json(json!({ "ok": false, "error": { "message": message, "index": index } })),
+    }
 }
 
 /// What the same syntax means in each flavor where they differ (measured).

@@ -219,6 +219,42 @@ translatePattern('ab\\Z', 'pcre2', 'javascript');
 // { ok: true, pattern: 'ab(?=\\n?$)', flags: '', rewrites: ['\\Z written as (?=\\n?$) for javascript'], warnings: [] }
 ```
 
+## Explanations
+
+`--explain` prints a plain-language breakdown of a pattern, part by part, as
+the chosen flavor reads it. Notes (`↳`) say where other flavors differ, and
+come from the same measured tables the translator uses. `--verbose` prints the
+same breakdown to stderr while a match or validation runs, so stdout stays
+JSON.
+
+```
+$ node src/cli.js -p '(?<=\$)\d+(?:\.\d\d)?' -F pcre2 --explain
+(?<=\$)\d+(?:\.\d\d)?   [pcre2]
+├─ (?<=\$)         preceded by (lookbehind, not part of the match):
+│                  ↳ lookbehind (?<=…): not supported in go, rust
+│  └─ \$           the character "$"
+├─ \d+             a digit (any script), one or more times
+│                  ↳ \d: ASCII 0-9 only in javascript, java, ruby, go; any Unicode decimal digit in pcre2, perl, python, .NET, rust
+└─ (?:\.\d\d)?     optionally:
+   └─ (?:\.\d\d)   a group (not captured)
+      ├─ \.        the character "."
+      ├─ \d        a digit (any script)
+      └─ \d        a digit (any script)
+```
+
+Descriptions follow the chosen flavor. `a$` is "the very end of the text" in
+Go but "the end of the text, or just before a final newline" in Java, and
+`\d` is "a digit (0-9)" in JavaScript but "a digit (any script)" in Python.
+Group numbers follow the flavor too: .NET counts unnamed groups first, and in
+Ruby a plain group in a pattern with named groups is described as not
+capturing. Each distinct note is shown once.
+
+As data, an explanation is `{ ok, pattern, flavor, flags, parts }`. Each part
+has `text`, `span` (UTF-16), `description`, `notes` and `children`. Send
+`"mode": "explain"` in a JSON request to get it, plus the rendered `text`.
+`tests/explain.test.js` checks ten reviewed golden explanations
+(`tests/golden/explain/`).
+
 ### AST
 
 The AST follows the spec's `RegexToken` shape (`"type"` plus `"value"`) and
@@ -265,6 +301,8 @@ node src/cli.js -p '(?P<w>ab)(?P=w)' -t 'xababx' -F all -s python
 | `-F, --flavor` | A flavor name, or `all` (default `javascript`) |
 | `-s, --source` | Flavor the pattern is written in, used with `all` (default `javascript`) |
 | `--validate` | Check the pattern without matching; `--target` is then not needed |
+| `--explain` | Print a plain-language breakdown of the pattern; no `--target` needed |
+| `--verbose` | Also print the breakdown to stderr; stdout stays JSON |
 | `--timeout` | Match time budget per flavor, in milliseconds (default `200`) |
 | `--request <file>` | Read a JSON request, or an array of them, from a file (`-` for stdin) |
 
@@ -281,11 +319,11 @@ echo '{ "pattern": "(?P<y>\\d{4})", "targetText": "in 2024", "flavor": "python" 
 | Field | Default | Meaning |
 |---|---|---|
 | `pattern` | required | The regular expression |
-| `targetText` (or `target`) | required unless `mode` is `validate` | Text to match |
+| `targetText` (or `target`) | required when `mode` is `match` | Text to match |
 | `flags` | `""` | `i`, `m`, `s`, `x` |
 | `flavor` | `javascript` | A flavor name, or `all` |
 | `source` | `javascript` | The pattern's own flavor, used with `all` |
-| `mode` | `match` | `match` or `validate` |
+| `mode` | `match` | `match`, `validate` or `explain` |
 | `timeoutMs` | `200` | Match time budget |
 
 An array of requests returns an array of results, in order. A malformed
@@ -314,6 +352,8 @@ The WASM core can also be used on its own:
   flavors. Returns the pattern, the flags to run it with, `rewrites` and
   `warnings`.
 - `semantics_table()`: what shared syntax means in each flavor.
+- `explain_pattern(pattern, flavor, flags)`: the breakdown above, as data.
+  `src/explain.js` has `explainPattern` and `renderExplanation`.
 
 ## Tests
 

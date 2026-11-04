@@ -1,0 +1,12 @@
+(["'])(?:(?!\1).)*\1   [perl]
+├─ (["'])           capture group 1
+│  └─ ["']          one character: a double quote or a single quote
+├─ (?:(?!\1).)*     zero or more times:
+│  └─ (?:(?!\1).)   a group (not captured)
+│     ├─ (?!\1)     not followed by (negative lookahead):
+│     │             ↳ lookahead (?=…): not supported in go, rust
+│     │  └─ \1      the same text that group 1 matched
+│     │             ↳ backreference \1: not supported in go, rust
+│     └─ .          any character except a newline
+│                   ↳ .: only a newline is excluded in pcre2, perl, python, .NET, ruby, go, rust; javascript also excludes a carriage return, U+2028 (line separator), and U+2029 (paragraph separator); java also excludes a carriage return, U+0085 (next line), U+2028 (line separator), and U+2029 (paragraph separator)
+└─ \1               the same text that group 1 matched

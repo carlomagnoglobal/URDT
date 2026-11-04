@@ -3,13 +3,14 @@
 //
 //   { "pattern": "(?<y>\\d{4})", "flags": "i", "targetText": "in 2024",
 //     "flavor": "python" | "all" | ..., "source": "javascript",
-//     "mode": "match" | "validate", "timeoutMs": 200 }
+//     "mode": "match" | "validate" | "explain", "timeoutMs": 200 }
 //
 // `targetText` is the spec's name; `target` is accepted too.
 import { FLAVORS, MATCH_TIMEOUT_MS } from './engines/common.js';
 import { runEngine, runAllFlavors, validatePattern, validateAllFlavors } from './engines/index.js';
+import { explainPattern, renderExplanation } from './explain.js';
 
-const MODES = ['match', 'validate'];
+const MODES = ['match', 'validate', 'explain'];
 
 function rejected(request, message) {
   const flavor = typeof request?.flavor === 'string' ? request.flavor : null;
@@ -35,7 +36,7 @@ export function normalizeRequest(raw) {
 
   const target = raw.targetText ?? raw.target;
   if (mode === 'match' && typeof target !== 'string') {
-    return { problem: '"targetText" must be a string (or use "mode": "validate")' };
+    return { problem: '"targetText" must be a string (or use "mode": "validate" or "explain")' };
   }
   if (target !== undefined && typeof target !== 'string') return { problem: '"targetText" must be a string' };
 
@@ -60,6 +61,11 @@ export async function handleRequest(raw) {
   const { request, problem } = normalizeRequest(raw);
   if (problem) return rejected(raw, problem);
   const { mode, pattern, target, flags, flavor, source, timeoutMs } = request;
+  if (mode === 'explain') {
+    // "all" explains the pattern as its source flavor reads it.
+    const explanation = explainPattern(pattern, flavor === 'all' ? source : flavor, flags);
+    return { ...explanation, text: renderExplanation(explanation) };
+  }
   if (mode === 'validate') {
     return flavor === 'all'
       ? validateAllFlavors({ pattern, source, flags })

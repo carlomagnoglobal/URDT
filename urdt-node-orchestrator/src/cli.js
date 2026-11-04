@@ -3,10 +3,12 @@
 //   node src/cli.js -p '(?<y>\d{4})' -t 'in 2024' -F all -s javascript
 //   node src/cli.js -p '(?<=a)b' -F all --validate
 //   node src/cli.js --request request.json     (or --request - to read stdin)
+//   node src/cli.js -p '(?<y>\d{4})' -F python --explain
 import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
 import { FLAVORS } from './engines/common.js';
 import { handleRequests } from './request.js';
+import { explainPattern, renderExplanation } from './explain.js';
 
 const program = new Command();
 program
@@ -18,6 +20,8 @@ program
   .option('-F, --flavor <flavor>', `${FLAVORS.join(' | ')} | all`, 'javascript')
   .option('-s, --source <flavor>', 'flavor the pattern is written in (used with --flavor all)', 'javascript')
   .option('--validate', 'check the pattern without matching: validity, AST, features and warnings')
+  .option('--explain', 'print a plain-language breakdown of the pattern, with notes on other flavors')
+  .option('--verbose', 'also print the breakdown to stderr; stdout stays JSON')
   .option('--timeout <ms>', 'match time budget per flavor, in milliseconds', (v) => Number(v), 200)
   .option('--request <file>', 'read a JSON request, or an array of them, from a file ("-" for stdin)');
 
@@ -44,8 +48,13 @@ if (opts.request !== undefined) {
   if (!Number.isInteger(opts.timeout) || opts.timeout <= 0) {
     program.error('error: --timeout must be a positive whole number of milliseconds');
   }
+  if (opts.explain) {
+    const explanation = explainPattern(opts.pattern, opts.flavor === 'all' ? opts.source : opts.flavor, opts.flags);
+    console.log(renderExplanation(explanation));
+    process.exit(explanation.ok ? 0 : 1);
+  }
   if (!opts.validate && opts.target === undefined) {
-    program.error("error: required option '-t, --target <text>' not specified (or pass --validate)");
+    program.error("error: required option '-t, --target <text>' not specified (or pass --validate or --explain)");
   }
   input = {
     mode: opts.validate ? 'validate' : 'match',
@@ -56,6 +65,15 @@ if (opts.request !== undefined) {
     source: opts.source,
     timeoutMs: opts.timeout,
   };
+}
+
+if (opts.verbose) {
+  for (const request of Array.isArray(input) ? input : [input]) {
+    if (request && typeof request.pattern === 'string') {
+      const flavor = request.flavor === 'all' ? (request.source ?? 'javascript') : (request.flavor ?? 'javascript');
+      console.error(`${renderExplanation(explainPattern(request.pattern, flavor, request.flags ?? ''))}\n`);
+    }
+  }
 }
 
 const output = await handleRequests(input);

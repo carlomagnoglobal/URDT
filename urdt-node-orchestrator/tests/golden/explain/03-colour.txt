@@ -1,0 +1,6 @@
+(?i)colou?r   [python]
+├─ (?i)   turn on ignore case for the rest of the pattern
+│         ↳ inline flags (?i): not supported in javascript
+├─ colo   the text "colo"
+├─ u?     the character "u", optionally
+└─ r      the character "r"
