@@ -9,6 +9,22 @@ import { stopHelpers } from './engines/subprocess.js';
 
 const env = process.env;
 
+// A compiled helper that names its engine version in its first line.
+function nativeHelper(artifact, needs) {
+  return {
+    artifact,
+    command: [path.join(ENGINE_DIR, ...artifact), []],
+    versionFrom: (line) => {
+      try {
+        return JSON.parse(line).version;
+      } catch {
+        return null;
+      }
+    },
+    build: `run \`urdt build-engines\` (needs ${needs})`,
+  };
+}
+
 // A WebAssembly helper run by Node. It names its engine version in its first line.
 function wasmHelper(artifact, needs) {
   return {
@@ -45,19 +61,8 @@ const CHECKS = {
   ruby: { command: [env.URDT_RUBY ?? 'ruby', ['--version']], install: 'install Ruby 3.2 or newer' },
   go: wasmHelper(['go', 'urdt-go.wasm'], 'Go 1.22 or newer'),
   posix: wasmHelper(['posix', 'urdt-posix.wasm'], 'Rust and the wasm32-wasip1 target'),
-  cpp: {
-    artifact: ['cpp', 'urdt-cpp'],
-    // The helper names its C++ library in its first line.
-    command: [path.join(ENGINE_DIR, 'cpp', 'urdt-cpp'), []],
-    versionFrom: (line) => {
-      try {
-        return JSON.parse(line).version;
-      } catch {
-        return null;
-      }
-    },
-    build: 'run `urdt build-engines` (needs g++ 11 or newer)',
-  },
+  cpp: nativeHelper(['cpp', 'urdt-cpp'], 'g++ 11 or newer'),
+  icu: nativeHelper(['icu', 'urdt-icu'], 'g++ and the ICU development files (libicu-dev)'),
 };
 
 function commandVersion([command, args]) {

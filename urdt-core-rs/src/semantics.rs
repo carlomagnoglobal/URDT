@@ -174,7 +174,15 @@ pub fn semantics(flavor: &str) -> Option<&'static Semantics> {
         posix_digit_ascii: true,
         ..BASE
     };
-    const TABLE: [&Semantics; 11] = [&JAVASCRIPT, &PCRE2, &PERL, &PYTHON, &DOTNET, &JAVA, &RUBY, &GO, &RUST, &POSIX, &CPP];
+    // ICU: Java's line rules (\r\n is one break), with Unicode \d, \w, \s and
+    // POSIX classes, and no ^ after a final line break.
+    const ICU: Semantics = Semantics {
+        dot_excludes: "\n\r\u{85}\u{2028}\u{2029}",
+        line_breaks: "\n\r\u{85}\u{2028}\u{2029}",
+        crlf_single_break: true,
+        ..BASE
+    };
+    const TABLE: [&Semantics; 12] = [&JAVASCRIPT, &PCRE2, &PERL, &PYTHON, &DOTNET, &JAVA, &RUBY, &GO, &RUST, &POSIX, &CPP, &ICU];
 
     let column = FLAVORS.iter().position(|f| *f == flavor)?;
     TABLE.get(column).copied()

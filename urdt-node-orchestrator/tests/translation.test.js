@@ -76,6 +76,10 @@ const CONSTRUCTS = [
   { name: "C++'s \\s", source: 'cpp', pattern: 'a\\sb', targets: ['a b', 'a\u3000b', 'a\u00a0b', 'a\u0085b'] },
   { name: "C++'s Unicode \\w", source: 'cpp', pattern: '\\w+', targets: ['é_1 ٣'] },
   { name: 'C++ line anchors under m', source: 'cpp', pattern: '^b$', flags: 'm', targets: ['a\rb\rc', 'a\u2028b'] },
+  // ICU (MySQL 8, Swift, R's stringi, Android): Unicode classes, Java's line rules.
+  { name: 'ICU Unicode digits and POSIX digits', source: 'icu', pattern: '\\d+-[[:digit:]]+', targets: ['٢٠٢٥-١١ 2024-05'] },
+  { name: 'ICU line anchors under m', source: 'icu', pattern: '^b$', flags: 'm', targets: ['a\r\nb\r\nc', 'a\u0085b', 'b\n'] },
+  { name: 'ICU possessive and atomic', source: 'icu', pattern: '(?>a+)b|c++d', targets: ['aab ccd'] },
 ];
 
 async function run(flavor, pattern, flags, targets) {

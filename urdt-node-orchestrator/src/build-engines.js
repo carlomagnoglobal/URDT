@@ -1,4 +1,4 @@
-// Builds the engine helpers that need compiling (PCRE2, POSIX, .NET, Java, C++, Go) with
+// Builds the engine helpers that need compiling (PCRE2, POSIX, .NET, Java, C++, ICU, Go) with
 // whatever toolchains this machine has. The interpreted helpers (Python, Perl,
 // Ruby) need no build, and JavaScript and Rust ship ready to run. The npm
 // package also ships PCRE2, Go and POSIX prebuilt as WebAssembly (urdt-pcre2.wasm,
@@ -122,6 +122,18 @@ const STEPS = [
     run: ['g++', ['-std=c++17', '-O2', '-pthread', '-o', 'urdt-cpp', 'urdt_match.cpp']],
   },
   {
+    flavor: 'icu',
+    tool: ['g++', ['--version']],
+    needs: 'g++ and the ICU development files (libicu-dev)',
+    cwd: 'icu',
+    prepare: () => {
+      const icu = spawnSync('pkg-config', ['--cflags', '--libs', 'icu-i18n', 'icu-uc'], { encoding: 'utf8' });
+      if (icu.error || icu.status !== 0) return { skip: 'needs the ICU development files (libicu-dev, found by pkg-config)' };
+      return { args: icu.stdout.trim().split(/\s+/).filter(Boolean) };
+    },
+    run: ['g++', ['-std=c++17', '-O2', '-o', 'urdt-icu', 'urdt_match.cpp']],
+  },
+  {
     flavor: 'go',
     tool: ['go', ['version']],
     needs: 'Go 1.22 or newer',
@@ -165,7 +177,9 @@ export function buildEngines({ only, log = (line) => console.error(line) } = {})
       continue;
     }
     log(`build  ${step.flavor} with ${version}`);
-    const [command, args] = step.run;
+    const [command, baseArgs] = step.run;
+    // prepare() may add arguments found on this machine (ICU's linker flags).
+    const args = [...baseArgs, ...(prepared.args ?? [])];
     const cwd = path.join(ENGINE_DIR, step.cwd);
     const r = spawnSync(command, args, {
       cwd,
