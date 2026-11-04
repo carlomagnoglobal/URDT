@@ -97,10 +97,10 @@ function locateError(result, flavor, pattern, flags) {
  * Flavors the pattern cannot be translated into are reported as skipped, not guessed.
  */
 export async function runAllFlavors({ pattern, source, flags = '', target, timeoutMs = MATCH_TIMEOUT_MS }) {
-  const results = await Promise.all(planTranslations(pattern, source).map(async (plan) => {
+  const results = await Promise.all(planTranslations(pattern, source, flags).map(async (plan) => {
     if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
-    const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags, target, timeoutMs });
-    return { ...result, pattern: plan.pattern };
+    const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags: plan.flags, target, timeoutMs });
+    return { ...result, pattern: plan.pattern, flags: plan.flags, translation: plan.translation };
   }));
 
   return { source, pattern, results, consensus: consensus(results) };
@@ -131,10 +131,10 @@ export async function validatePattern(flavor, { pattern, flags = '' }) {
 
 /** Translate `pattern` from `source` into every flavor and validate each. */
 export async function validateAllFlavors({ pattern, source, flags = '' }) {
-  const results = await Promise.all(planTranslations(pattern, source).map(async (plan) => {
+  const results = await Promise.all(planTranslations(pattern, source, flags).map(async (plan) => {
     if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
-    const result = await validatePattern(plan.flavor, { pattern: plan.pattern, flags });
-    return { ...result, pattern: plan.pattern };
+    const result = await validatePattern(plan.flavor, { pattern: plan.pattern, flags: plan.flags });
+    return { ...result, pattern: plan.pattern, flags: plan.flags, translation: plan.translation };
   }));
   const ran = results.filter((r) => !r.skipped);
   return {
@@ -143,20 +143,37 @@ export async function validateAllFlavors({ pattern, source, flags = '' }) {
     results,
     validIn: ran.filter((r) => r.isValid).map((r) => r.flavor),
     invalidIn: ran.filter((r) => !r.isValid).map((r) => r.flavor),
+    // The translator refused: the flavor has no equivalent for something the pattern uses.
+    notExpressibleIn: results.filter((r) => r.skipped).map((r) => r.flavor),
   };
 }
 
-function planTranslations(pattern, source) {
+/**
+ * Translate `pattern` from `source` into every flavor, keeping its meaning
+ * under `flags`. Each plan carries the translated pattern plus the rewrites made
+ * and any warnings, or the reason the flavor cannot express it.
+ */
+function planTranslations(pattern, source, flags = '') {
   if (!FLAVORS.includes(source)) {
     throw new Error(`unknown source flavor '${source}'`);
   }
   return FLAVORS.map((flavor) => {
-    if (flavor === source) return { flavor, pattern };
-    const translated = JSON.parse(transpile_pattern(pattern, source, flavor));
+    if (flavor === source) return { flavor, pattern, flags, translation: { rewrites: [], warnings: [] } };
+    const translated = JSON.parse(transpile_pattern(pattern, source, flavor, flags));
     return translated.ok
-      ? { flavor, pattern: translated.pattern }
+      ? {
+        flavor,
+        pattern: translated.pattern,
+        flags: translated.flags,
+        translation: { rewrites: translated.rewrites, warnings: translated.warnings },
+      }
       : { flavor, skipped: translated.error };
   });
+}
+
+/** Translate one pattern between two flavors. */
+export function translatePattern(pattern, from, to, flags = '') {
+  return JSON.parse(transpile_pattern(pattern, from, to, flags));
 }
 
 // Canonical form so key order inside groups does not count as a disagreement.

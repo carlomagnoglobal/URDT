@@ -1,0 +1,147 @@
+// Phase 4: translations between every pair of flavors, for each construct.
+//
+// The rule being tested: a translation is either faithful (the target engine
+// matches exactly what the source engine matched), or it carries a warning
+// that explains the difference, or it is refused with a reason. It must never
+// silently match something different. Every claim is checked by running both
+// real engines.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { FLAVORS } from '../src/engines/common.js';
+import { runEngine, translatePattern } from '../src/engines/index.js';
+
+// Each construct is written in its own `source` flavor.
+const CONSTRUCTS = [
+  { name: 'named group and backreference', source: 'pcre2', pattern: '(?<w>ab)\\k<w>', targets: ['xababx', 'abba'] },
+  { name: 'quote-style named group', source: 'pcre2', pattern: "(?'w'ab)\\k'w'", targets: ['abab'] },
+  { name: 'Python named group', source: 'python', pattern: '(?P<w>ab)(?P=w)', targets: ['abab'] },
+  { name: 'possessive quantifier', source: 'pcre2', pattern: 'a++b', targets: ['aaab', 'aaa'] },
+  { name: 'atomic group', source: 'pcre2', pattern: '(?>a+)b', targets: ['aab'] },
+  { name: '\\A', source: 'pcre2', pattern: '\\Aab', targets: ['ab', 'xab', 'x\nab'] },
+  { name: '\\z', source: 'pcre2', pattern: 'ab\\z', targets: ['ab', 'ab\n', 'abx'] },
+  { name: '\\Z', source: 'pcre2', pattern: 'ab\\Z', targets: ['ab', 'ab\n', 'ab\nx'] },
+  { name: '$ allowing a final newline', source: 'pcre2', pattern: 'ab$', targets: ['ab', 'ab\n', 'ab\nx'] },
+  { name: '$ at the true end', source: 'go', pattern: 'ab$', targets: ['ab', 'ab\n'] },
+  { name: '^ at text start', source: 'pcre2', pattern: '^b', targets: ['b', 'a\nb'] },
+  { name: "Ruby's line-based ^", source: 'ruby', pattern: '^b', targets: ['b', 'a\nb'] },
+  { name: 'anchors under the m flag', source: 'pcre2', pattern: '^b$', flags: 'm', targets: ['a\nb\nc'] },
+  { name: 'inline flag', source: 'pcre2', pattern: '(?i)ab', targets: ['AB'] },
+  { name: 'scoped flag', source: 'pcre2', pattern: 'a(?i:b)c', targets: ['aBc', 'ABc'] },
+  { name: 'inline s', source: 'pcre2', pattern: '(?s)a.b', targets: ['a\nb'] },
+  { name: "Ruby's inline m (dot matches newline)", source: 'ruby', pattern: '(?m)a.b', targets: ['a\nb'] },
+  { name: '. and line breaks', source: 'pcre2', pattern: 'a.b', targets: ['a\rb', 'a b', 'a\u0085b', 'a\nb'] },
+  { name: 'ASCII \\d', source: 'javascript', pattern: '\\d+', targets: ['a٣1', '42'] },
+  { name: 'Unicode \\d', source: 'python', pattern: '\\d+', targets: ['a٣1'] },
+  { name: '\\w', source: 'pcre2', pattern: '\\w+', targets: ['éa_1'] },
+  { name: '\\s', source: 'java', pattern: '\\s', targets: ['a b', 'a\u000bb'] },
+  { name: 'ASCII POSIX class', source: 'go', pattern: '[[:alpha:]]+', targets: ['éab'] },
+  { name: 'Unicode POSIX class', source: 'pcre2', pattern: '[[:alpha:]]+', targets: ['éab'] },
+  { name: 'Unicode property', source: 'pcre2', pattern: '\\p{Lu}+', targets: ['aÉBc'] },
+  { name: 'mixed group numbering', source: 'pcre2', pattern: '(?<n>a)(b)\\2', targets: ['abb', 'aba'] },
+  { name: 'comment group', source: 'pcre2', pattern: 'a(?#note)b', targets: ['ab'] },
+  { name: '\\Q…\\E', source: 'pcre2', pattern: '\\Qa.b\\E', targets: ['a.b', 'axb'] },
+  { name: 'lookbehind', source: 'pcre2', pattern: '(?<=a)b', targets: ['ab', 'cb'] },
+  { name: '\\K', source: 'pcre2', pattern: 'a\\Kb', targets: ['ab'] },
+  { name: 'conditional', source: 'pcre2', pattern: '(a)?(?(1)b|c)', targets: ['ab', 'c'] },
+];
+
+async function run(flavor, pattern, flags, targets) {
+  const out = [];
+  for (const target of targets) {
+    const r = await runEngine(flavor, { pattern, flags, target });
+    if (!r.isValid) return { error: r.error.message };
+    out.push(r.matches.map((m) => [m.value, m.index]));
+  }
+  return { matches: JSON.stringify(out) };
+}
+
+const tally = { faithful: 0, warned: 0, refused: 0 };
+
+for (const c of CONSTRUCTS) {
+  test(`every flavor pair: ${c.name}`, async () => {
+    const flags = c.flags ?? '';
+    for (const from of FLAVORS) {
+      // Express the construct in `from` first; skip flavors that cannot.
+      const inSource = from === c.source ? { ok: true, pattern: c.pattern, flags } : translatePattern(c.pattern, c.source, from, flags);
+      if (!inSource.ok) continue;
+      const expected = await run(from, inSource.pattern, inSource.flags, c.targets);
+      assert.equal(expected.error, undefined, `${c.source}->${from} produced ${JSON.stringify(inSource.pattern)}, which ${from} rejects: ${expected.error}`);
+
+      for (const to of FLAVORS) {
+        if (to === from) continue;
+        const t = translatePattern(inSource.pattern, from, to, inSource.flags);
+        if (!t.ok) {
+          assert.ok(t.error.length > 0, `${from}->${to} refused without a reason`);
+          tally.refused += 1;
+          continue;
+        }
+        const actual = await run(to, t.pattern, t.flags, c.targets);
+        const label = `${from}->${to}: ${JSON.stringify(inSource.pattern)} became ${JSON.stringify(t.pattern)}`;
+        assert.equal(actual.error, undefined, `${label}, which ${to} rejects: ${actual.error}`);
+        if (actual.matches === expected.matches) {
+          tally.faithful += 1;
+        } else {
+          assert.ok(t.warnings.length > 0, `${label} matches differently with no warning:\n  ${from}: ${expected.matches}\n  ${to}: ${actual.matches}`);
+          tally.warned += 1;
+        }
+      }
+    }
+  });
+}
+
+// Spot checks that the rewrites the plan promised really happen, end to end.
+const MUST_TRANSLATE = [
+  ['possessive quantifier', 'pcre2', '.NET', '(?>a+)b'],
+  ['\\A', 'pcre2', 'javascript', '^ab'],
+  ['\\Z', 'pcre2', 'python', 'ab$'],
+  ['\\Z', 'pcre2', 'javascript', 'ab(?=\\n?$)'],
+  ['\\z', 'pcre2', 'python', 'ab\\Z'],
+  ['quote-style named group', 'pcre2', 'javascript', '(?<w>ab)\\k<w>'],
+  ['inline s', 'pcre2', 'ruby', '(?m)a.b'],
+  ["Ruby's line-based ^", 'ruby', 'pcre2', '(?m:^)b'],
+  ['^ at text start', 'pcre2', 'ruby', '\\Ab'],
+  ['. and line breaks', 'pcre2', 'javascript', 'a[^\\n]b'],
+  ['ASCII \\d', 'javascript', 'python', '[0-9]+'],
+  ['Unicode \\d', 'python', 'java', '\\p{Nd}+'],
+  ['ASCII POSIX class', 'go', 'javascript', '[a-zA-Z]+'],
+  ['Unicode POSIX class', 'pcre2', 'java', '[\\p{L}]+'],
+  ['mixed group numbering', 'pcre2', '.NET', '(?<n>a)(b)\\1'],
+  ['comment group', 'pcre2', 'javascript', 'ab'],
+  ['\\Q…\\E', 'pcre2', 'python', 'a\\.b'],
+];
+
+const MUST_REFUSE = [
+  ['possessive quantifier', 'pcre2', 'javascript'],
+  ['$ allowing a final newline', 'pcre2', 'go'],
+  ['lookbehind', 'pcre2', 'go'],
+  ['\\K', 'pcre2', 'python'],
+  ['inline flag', 'pcre2', 'javascript'],
+  ['\\A', 'pcre2', 'javascript', 'm'],
+];
+
+test('the promised rewrites happen, and translate faithfully', async () => {
+  for (const [name, from, to, expected] of MUST_TRANSLATE) {
+    const c = CONSTRUCTS.find((x) => x.name === name);
+    const t = translatePattern(c.pattern, from, to, c.flags ?? '');
+    assert.equal(t.ok, true, `${name} ${from}->${to}: ${t.error}`);
+    assert.equal(t.pattern, expected, `${name} ${from}->${to}`);
+    const want = await run(from, c.pattern, c.flags ?? '', c.targets);
+    const got = await run(to, t.pattern, t.flags, c.targets);
+    assert.equal(got.matches, want.matches, `${name} ${from}->${to} matches the same text`);
+  }
+});
+
+test('constructs with no equivalent are refused with a reason', () => {
+  for (const [name, from, to, flags = ''] of MUST_REFUSE) {
+    const c = CONSTRUCTS.find((x) => x.name === name);
+    const t = translatePattern(c.pattern, from, to, flags);
+    assert.equal(t.ok, false, `${name} ${from}->${to} should be refused`);
+    assert.ok(t.error.length > 10, t.error);
+  }
+});
+
+test('most flavor pairs translate faithfully', () => {
+  // Printed so a reviewer can see the coverage this run achieved.
+  console.log(`translation pairs: ${tally.faithful} faithful, ${tally.warned} warned, ${tally.refused} refused`);
+  assert.ok(tally.faithful > tally.warned + tally.refused, JSON.stringify(tally));
+});

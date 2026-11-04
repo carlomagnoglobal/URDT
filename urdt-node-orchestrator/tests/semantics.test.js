@@ -1,0 +1,68 @@
+// Golden tests for the semantics table: every value is re-measured on the real
+// engine for every flavor, so the translator's rules cannot drift from reality.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { FLAVORS, FLAG_SUPPORT } from '../src/engines/common.js';
+import { runEngine } from '../src/engines/index.js';
+import { semantics_table, feature_support } from '../native/urdt-wasm/urdt_core_rs.js';
+
+const table = JSON.parse(semantics_table());
+const features = JSON.parse(feature_support()).features;
+const matches = async (flavor, pattern, target) => {
+  const r = await runEngine(flavor, { pattern, target });
+  assert.equal(r.isValid, true, `${flavor} ${pattern}: ${r.error?.message}`);
+  return r.matches.length > 0;
+};
+
+test('the table covers every flavor', () => {
+  assert.deepEqual(Object.keys(table).sort(), [...FLAVORS].sort());
+});
+
+test("the core's runtime flags agree with the orchestrator's flag table", () => {
+  for (const flavor of FLAVORS) {
+    assert.equal(table[flavor].runtime_flags, [...FLAG_SUPPORT[flavor]].sort().join(''), flavor);
+  }
+});
+
+for (const flavor of FLAVORS) {
+  test(`semantics table matches the real ${flavor} engine`, async () => {
+    const s = table[flavor];
+
+    assert.equal(await matches(flavor, 'a$', 'a\n'), s.dollar_before_final_newline, '$ before a final newline');
+    assert.equal(await matches(flavor, '^b', 'a\nb'), s.anchors_always_multiline, '^ after a newline without m');
+    assert.equal(await matches(flavor, '\\d', '٣'), s.unicode_digit, '\\d on an Arabic-Indic digit');
+    assert.equal(await matches(flavor, '\\w', 'é'), s.unicode_word, '\\w on é');
+
+    // \s: Unicode, JavaScript's own set, or a listed ASCII set.
+    const nbsp = await matches(flavor, '\\s', ' ');
+    const nel = await matches(flavor, '\\s', '\u0085');
+    if (s.space === 'unicode') {
+      assert.deepEqual([nbsp, nel], [true, true], '\\s is Unicode');
+    } else if (s.space === 'javascript') {
+      assert.deepEqual([nbsp, nel], [true, false], '\\s is JavaScript\'s set');
+    } else {
+      assert.deepEqual([nbsp, nel], [false, false], '\\s is ASCII');
+      for (const c of '\t\n\u000b\f\r ') {
+        assert.equal(await matches(flavor, '\\s', c), s.space.ascii.includes(c), `\\s on U+${c.codePointAt(0).toString(16)}`);
+      }
+    }
+
+    for (const c of '\n\r\u0085  ') {
+      assert.equal(await matches(flavor, '.', c), !s.dot_excludes.includes(c), `. on U+${c.codePointAt(0).toString(16)}`);
+    }
+
+    if (features.posix_class[flavor] === 'supported') {
+      assert.equal(await matches(flavor, '[[:alpha:]]', 'é'), s.posix_unicode, '[[:alpha:]] on é');
+    }
+
+    // Group numbering, where the flavor has angle-bracket named groups and backreferences.
+    if (features.named_group_angle[flavor] === 'supported' && features.backreference[flavor] === 'supported') {
+      const r = await runEngine(flavor, { pattern: '(?<n>a)(b)\\2', target: 'aba' });
+      if (s.named_groups_disable_numbered) {
+        assert.equal(r.isValid, false, 'numbered references are rejected alongside named groups');
+      } else {
+        assert.equal(r.matches.length > 0, s.unnamed_groups_numbered_first, '\\2 means the named group');
+      }
+    }
+  });
+}

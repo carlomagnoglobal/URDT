@@ -41,8 +41,8 @@ CLI / API  ──►  Node.js orchestrator (urdt-node-orchestrator)
 ```
 
 - **Write once, run everywhere.** With `--flavor all`, the pattern is
-  translated from its `--source` flavor into each other flavor. For example,
-  Python `(?P<name>…)` becomes `(?<name>…)`. A flavor that cannot express the
+  translated from its `--source` flavor into each other flavor, keeping its
+  meaning (see [Translation](#translation)). A flavor that cannot express the
   pattern is reported as `skipped`, with the reason. URDT does not guess.
 - **Consensus.** Multi-flavor runs report whether the flavors agree on
   validity and on matches.
@@ -167,6 +167,58 @@ Measured on Node 22, PCRE2 10.42, Perl 5.38, Python 3.13, .NET 8, Java 21,
 Ruby 3.3, Go 1.24 and Rust `regex` 1.x. Other versions can differ: for
 example, Python 3.14 adds `\z`.
 
+## Translation
+
+The translator parses the pattern with the universal parser, then writes it
+out again in the target flavor's syntax, so that it keeps its **meaning**, not
+just its spelling. Each construct ends up one of three ways:
+
+- **Exact:** the translation matches the same text. If the text had to change,
+  the change is listed in `rewrites`.
+- **Warned:** no exact equivalent exists. For example, `\w` covers Unicode in
+  PCRE2 but only ASCII in JavaScript. The translation keeps the construct and
+  explains the difference in `warnings`.
+- **Refused:** the target has nothing equivalent, such as lookbehind in Go. The
+  flavor is reported as `skipped` (or `notExpressibleIn` when validating),
+  with the reason.
+
+Some of the rewrites it makes:
+
+| Source → target | Becomes | Why |
+|---|---|---|
+| `a++b` (PCRE2) → .NET | `(?>a+)b` | .NET has atomic groups but no possessive quantifiers |
+| `ab\Z` (PCRE2) → JavaScript | `ab(?=\n?$)` | JavaScript has no `\Z`; its `$` means the true end |
+| `ab$` (PCRE2) → Go | refused | Go's `$` cannot allow a final newline, and Go has no lookahead |
+| `^b` (Ruby) → PCRE2 | `(?m:^)b` | Ruby's `^` is always line-based |
+| `(?s)a.b` (PCRE2) → Ruby | `(?m)a.b` | Ruby spells "dot matches newline" as `m` |
+| `a.b` (Python) → JavaScript | `a[^\n]b` | JavaScript's `.` also excludes `\r`, U+2028 and U+2029 |
+| `\d` (JavaScript) → Python | `[0-9]` | Python's `\d` also matches other scripts' digits |
+| `\d` (Python) → Java | `\p{Nd}` | Java's `\d` is ASCII-only |
+| `[[:alpha:]]` (PCRE2) → Java | `[\p{L}]` | Java has no POSIX brackets |
+| `(?<n>a)(b)\2` (PCRE2) → .NET | `(?<n>a)(b)\1` | .NET numbers unnamed groups before named ones |
+| `a(?#note)b` (PCRE2) → JavaScript | `ab` | JavaScript has no comment groups |
+
+Runtime flags are translated too. Ruby is run without `m`, because its anchors
+are always line-based. JavaScript and Go are run without `x`, because they have
+no such flag and the rewritten pattern doesn't need it.
+
+These rules come from a second measured table, `semantics_table()`. It records
+what `$`, `^`, `.`, `\d`, `\w`, `\s` and POSIX classes mean in each flavor,
+and how each flavor numbers groups. `tests/semantics.test.js` re-measures it on
+every run.
+
+`tests/translation.test.js` translates 31 constructs between every pair of
+flavors, about 1,900 pairs, and runs both engines on each. A translation must
+match exactly what the source matched, or carry a warning, or be refused. A
+silent change in meaning fails the test. Current result: about 1,650 exact, 31
+warned, 245 refused.
+
+```js
+import { translatePattern } from './src/engines/index.js';
+translatePattern('ab\\Z', 'pcre2', 'javascript');
+// { ok: true, pattern: 'ab(?=\\n?$)', flags: '', rewrites: ['\\Z written as (?=\\n?$) for javascript'], warnings: [] }
+```
+
 ### AST
 
 The AST follows the spec's `RegexToken` shape (`"type"` plus `"value"`) and
@@ -243,7 +295,7 @@ From code, use `handleRequest` / `handleRequests` in `src/request.js`.
 ### JavaScript API
 
 ```js
-import { runEngine, runAllFlavors, validatePattern } from './src/engines/index.js';
+import { runEngine, runAllFlavors, validatePattern, translatePattern } from './src/engines/index.js';
 
 const one = await runEngine('java', { pattern: '\\d+', flags: '', target: 'a1 b22' });
 const all = await runAllFlavors({ pattern: '(?<y>\\d{4})', source: 'javascript', target: 'in 2024' });
@@ -258,7 +310,10 @@ The WASM core can also be used on its own:
 - `analyze_pattern(pattern, flavor, flags)`: AST, features and warnings.
   `compile_and_validate(pattern, flavor)` is the same check with no flags.
 - `feature_support()`: the support table above.
-- `transpile_pattern(pattern, from, to)`: translates a pattern between flavors.
+- `transpile_pattern(pattern, from, to, flags)`: translates a pattern between
+  flavors. Returns the pattern, the flags to run it with, `rewrites` and
+  `warnings`.
+- `semantics_table()`: what shared syntax means in each flavor.
 
 ## Tests
 
@@ -275,9 +330,14 @@ CI runs `setup.sh` on every pull request (`.github/workflows/ci.yml`).
   are treated as applying to the rest of the pattern, not only the enclosing
   group. Rules that depend on group numbers (for example, a backreference to a
   group that does not exist) are left to each engine.
-- **The translator handles a subset of syntax.** It covers named groups,
-  named backreferences, and the constructs JavaScript cannot express. Other
-  differences run as written and show up as disagreements.
+- **Some escapes are not translated.** Flavor-specific escapes such as `\h`,
+  `\v` and `\R` pass through as written. Ruby reads `\h` as a hex digit, not
+  horizontal space. `\b` follows each flavor's own idea of a word character.
+- **Some constructs are refused rather than rewritten.** These are:
+  conditionals on an assertion, relative backreferences (`\g{-1}`), and
+  recursion outside PCRE2 and Perl.
+- **CRLF line ends under `m`.** JavaScript and Java treat a bare `\r` as a
+  line end in multiline mode; other flavors do not. This is not translated.
 - **A Perl or Python timeout costs a restart.** Their engines can't be
   interrupted, so the watchdog kills the helper and the next call starts a
   fresh one, which takes about 30 ms.

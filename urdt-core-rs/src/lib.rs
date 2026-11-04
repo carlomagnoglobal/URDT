@@ -8,6 +8,7 @@ use wasm_bindgen::prelude::*;
 
 mod features;
 mod matcher;
+mod semantics;
 mod syntax;
 mod transpile;
 
@@ -113,12 +114,25 @@ pub fn feature_support() -> String {
     to_json(features::matrix_json())
 }
 
-/// Rewrite `pattern` from one flavor's syntax to another.
-/// Returns `{ "ok": true, "pattern": ... }` or `{ "ok": false, "error": ... }`.
+/// What the same syntax means in each flavor where they differ (measured).
 #[wasm_bindgen]
-pub fn transpile_pattern(pattern: &str, from: &str, to: &str) -> String {
-    match transpile::transpile_pattern(pattern, from, to) {
-        Ok(out) => to_json(json!({ "ok": true, "pattern": out })),
+pub fn semantics_table() -> String {
+    to_json(semantics::table_json())
+}
+
+/// Translate `pattern` from one flavor to another, keeping its meaning under
+/// the runtime `flags` (i, m, s, x) both will run with.
+/// Returns `{ ok: true, pattern, rewrites, warnings }` or `{ ok: false, error }`.
+#[wasm_bindgen]
+pub fn transpile_pattern(pattern: &str, from: &str, to: &str, flags: &str) -> String {
+    match transpile::translate(pattern, from, to, flags) {
+        Ok(out) => to_json(json!({
+            "ok": true,
+            "pattern": out.pattern,
+            "flags": out.flags,
+            "rewrites": out.rewrites,
+            "warnings": out.warnings,
+        })),
         Err(error) => to_json(json!({ "ok": false, "error": error })),
     }
 }
