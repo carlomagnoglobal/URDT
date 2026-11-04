@@ -51,6 +51,24 @@ for (const flavor of FLAVORS) {
       assert.equal(await matches(flavor, '.', c), !s.dot_excludes.includes(c), `. on U+${c.codePointAt(0).toString(16)}`);
     }
 
+    // Under m (Ruby is always line-based and takes no m flag): what ends a line.
+    const m = flavor === 'ruby' ? '' : 'm';
+    const positions = async (pattern, target) => {
+      const r = await runEngine(flavor, { pattern, flags: m, target });
+      assert.equal(r.isValid, true, `${flavor} ${pattern}: ${r.error?.message}`);
+      return r.matches.map((x) => x.index);
+    };
+    for (const c of ['\r', '\u0085', ' ', ' ']) {
+      const breaks = (await positions('^b', `a${c}b`)).length > 0;
+      assert.equal(breaks, s.line_breaks.includes(c), `^ under m after U+${c.codePointAt(0).toString(16)}`);
+    }
+    // Java counts \r\n as one break: its $ matches before the \r, never between.
+    if (s.line_breaks.includes('\r')) {
+      const dollars = await positions('$', 'a\r\nb');
+      assert.equal(!dollars.includes(2), s.crlf_single_break, '$ between \\r and \\n');
+    }
+    assert.equal((await positions('^', 'a\n')).includes(2), s.caret_after_final_break, '^ after a final line break');
+
     if (features.posix_class[flavor] === 'supported') {
       assert.equal(await matches(flavor, '[[:alpha:]]', 'é'), s.posix_unicode, '[[:alpha:]] on é');
     }

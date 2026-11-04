@@ -41,6 +41,12 @@ pub struct Semantics {
     pub named_groups_disable_numbered: bool,
     /// Runtime flags the flavor accepts (canonical letters).
     pub runtime_flags: &'static str,
+    /// Characters that end a line for ^ and $ under m (multiline).
+    pub line_breaks: &'static str,
+    /// Under m, \r\n counts as one line break: no ^ or $ between \r and \n (Java).
+    pub crlf_single_break: bool,
+    /// Under m, ^ also matches at the very end of the text after a final line break.
+    pub caret_after_final_break: bool,
 }
 
 const ASCII_SPACE_WITH_VT: &str = "\t\n\u{B}\u{C}\r ";
@@ -57,6 +63,9 @@ const BASE: Semantics = Semantics {
     unnamed_groups_numbered_first: false,
     named_groups_disable_numbered: false,
     runtime_flags: "imsx",
+    line_breaks: "\n",
+    crlf_single_break: false,
+    caret_after_final_break: false,
 };
 
 /// Semantics for `flavor`, in FLAVORS order. `None` for an unknown flavor.
@@ -69,18 +78,27 @@ pub fn semantics(flavor: &str) -> Option<&'static Semantics> {
         dot_excludes: "\n\r\u{2028}\u{2029}",
         posix_unicode: false,
         runtime_flags: "ims",
+        line_breaks: "\n\r\u{2028}\u{2029}",
+        caret_after_final_break: true,
         ..BASE
     };
     const PCRE2: Semantics = BASE;
     const PERL: Semantics = BASE;
-    const PYTHON: Semantics = Semantics { posix_unicode: false, ..BASE };
-    const DOTNET: Semantics = Semantics { posix_unicode: false, unnamed_groups_numbered_first: true, ..BASE };
+    const PYTHON: Semantics = Semantics { posix_unicode: false, caret_after_final_break: true, ..BASE };
+    const DOTNET: Semantics = Semantics {
+        posix_unicode: false,
+        unnamed_groups_numbered_first: true,
+        caret_after_final_break: true,
+        ..BASE
+    };
     const JAVA: Semantics = Semantics {
         unicode_digit: false,
         unicode_word: false,
         space: Space::Ascii(ASCII_SPACE_WITH_VT),
         dot_excludes: "\n\r\u{85}\u{2028}\u{2029}",
         posix_unicode: false,
+        line_breaks: "\n\r\u{85}\u{2028}\u{2029}",
+        crlf_single_break: true,
         ..BASE
     };
     const RUBY: Semantics = Semantics {
@@ -99,9 +117,15 @@ pub fn semantics(flavor: &str) -> Option<&'static Semantics> {
         space: Space::Ascii(ASCII_SPACE_NO_VT),
         posix_unicode: false,
         runtime_flags: "ims",
+        caret_after_final_break: true,
         ..BASE
     };
-    const RUST: Semantics = Semantics { dollar_before_final_newline: false, posix_unicode: false, ..BASE };
+    const RUST: Semantics = Semantics {
+        dollar_before_final_newline: false,
+        posix_unicode: false,
+        caret_after_final_break: true,
+        ..BASE
+    };
     const TABLE: [&Semantics; 9] = [&JAVASCRIPT, &PCRE2, &PERL, &PYTHON, &DOTNET, &JAVA, &RUBY, &GO, &RUST];
 
     let column = FLAVORS.iter().position(|f| *f == flavor)?;

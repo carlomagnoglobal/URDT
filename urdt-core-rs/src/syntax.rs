@@ -66,7 +66,9 @@ pub enum Token {
         name: Option<String>,
     },
     Conditional {
+        /// A group number or name, or "assertion" when `assertion` holds the lookaround.
         condition: String,
+        assertion: Option<Box<Node>>,
         yes: Box<Node>,
         no: Option<Box<Node>>,
     },
@@ -504,11 +506,16 @@ impl Parser {
 
     fn conditional(&mut self, start: usize) -> Result<Node> {
         let condition_start = self.pos;
+        let mut assertion_node = None;
         let condition = if self.peek_at(1) == Some('?') {
             // Assertion condition, e.g. (?(?=a)b|c)
             let assertion = self.parse_group()?;
             match assertion.token {
-                Token::Lookaround { .. } => "assertion".to_string(),
+                Token::Lookaround { .. } => {
+                    assertion_node = Some(Box::new(assertion));
+                    self.feature(Feature::AssertionConditional, start);
+                    "assertion".to_string()
+                }
                 _ => return self.error("a conditional's assertion must be a lookaround", condition_start),
             }
         } else {
@@ -536,7 +543,7 @@ impl Parser {
             return self.error("missing closing parenthesis for group", start);
         }
         self.feature(Feature::Conditional, start);
-        Ok(self.node(Token::Conditional { condition, yes: Box::new(yes), no }, start))
+        Ok(self.node(Token::Conditional { condition, assertion: assertion_node, yes: Box::new(yes), no }, start))
     }
 
     /// Reads a group name up to and including `terminator`.
@@ -633,7 +640,12 @@ impl Parser {
         };
         self.pos += 1;
         match k {
-            'd' | 'D' | 'w' | 'W' | 's' | 'S' | 'h' | 'H' | 'v' | 'V' => Ok((format!("\\{k}"), None)),
+            'd' | 'D' | 'w' | 'W' | 's' | 'S' => Ok((format!("\\{k}"), None)),
+            'h' | 'H' | 'v' | 'V' => {
+                let feature = if k.eq_ignore_ascii_case(&'h') { Feature::HorizontalSpace } else { Feature::VerticalSpace };
+                self.feature(feature, start);
+                Ok((format!("\\{k}"), None))
+            }
             'p' | 'P' => {
                 let text = self.read_property(k, start)?;
                 self.feature(Feature::UnicodeProperty, start);
@@ -664,6 +676,12 @@ impl Parser {
         };
         match k {
             'd' | 'D' | 'w' | 'W' | 's' | 'S' | 'h' | 'H' | 'v' | 'V' | 'R' => {
+                match k {
+                    'h' | 'H' => self.feature(Feature::HorizontalSpace, start),
+                    'v' | 'V' => self.feature(Feature::VerticalSpace, start),
+                    'R' => self.feature(Feature::Linebreak, start),
+                    _ => {}
+                }
                 Ok(self.node(Token::Class(vec![format!("\\{k}")]), start))
             }
             'b' | 'B' => assertion(self, None),
@@ -700,6 +718,20 @@ impl Parser {
                     _ => return self.error("\\k must be followed by <name>", start),
                 };
                 self.pos += 1;
+                // Ruby's relative form \k<-1> / \k<+1>.
+                if matches!(self.peek(), Some('-' | '+')) && self.peek_at(1).is_some_and(|c| c.is_ascii_digit()) {
+                    let text_start = self.pos;
+                    self.pos += 1;
+                    while self.peek().is_some_and(|c| c.is_ascii_digit()) {
+                        self.pos += 1;
+                    }
+                    let text = self.text(text_start, self.pos);
+                    if !self.eat(close) {
+                        return self.error("unterminated relative backreference", start);
+                    }
+                    self.feature(Feature::RubyRelativeBackreference, start);
+                    return Ok(self.node(Token::Backreference { index: None, name: Some(text) }, start));
+                }
                 let name = self.read_name(close)?;
                 self.feature(Feature::NamedBackreference, start);
                 Ok(self.node(Token::Backreference { index: None, name: Some(name) }, start))
@@ -737,8 +769,14 @@ impl Parser {
                     return self.error("empty \\g{} reference", start);
                 }
                 let index = text.parse::<u32>().ok();
-                let numeric = text.trim_start_matches('-').chars().all(|c| c.is_ascii_digit());
-                self.feature(if numeric { Feature::Backreference } else { Feature::NamedBackreference }, start);
+                let unsigned = text.trim_start_matches(['-', '+']);
+                let numeric = !unsigned.is_empty() && unsigned.chars().all(|c| c.is_ascii_digit());
+                let feature = match (numeric, unsigned.len() != text.len()) {
+                    (true, true) => Feature::RelativeBackreference,
+                    (true, false) => Feature::Backreference,
+                    (false, _) => Feature::NamedBackreference,
+                };
+                self.feature(feature, start);
                 let name = if index.is_some() { None } else { Some(text) };
                 Ok(self.node(Token::Backreference { index, name }, start))
             }
@@ -753,7 +791,7 @@ impl Parser {
                     return self.error("unterminated \\g subroutine call", start);
                 }
                 let target = self.text(text_start, self.pos - 1);
-                self.feature(Feature::Recursion, start);
+                self.feature(Feature::OnigurumaSubroutine, start);
                 Ok(self.node(Token::Recursion(target), start))
             }
             Some(c) if c.is_ascii_digit() => {
@@ -947,7 +985,11 @@ mod tests {
         assert_eq!(uses("(?<n>a)\\k<n>"), [Feature::NamedGroupAngle, Feature::NamedBackreference]);
         assert_eq!(uses("(?P<n>a)(?P=n)"), [Feature::NamedGroupPython, Feature::PythonNamedBackreference]);
         assert_eq!(uses("(?'n'a)\\k'n'"), [Feature::NamedGroupQuote, Feature::NamedBackreference]);
-        assert_eq!(uses("(a)\\g{1}\\g<1>"), [Feature::Backreference, Feature::Recursion]);
+        assert_eq!(uses("(a)\\g{1}\\g<1>"), [Feature::Backreference, Feature::OnigurumaSubroutine]);
+        assert_eq!(uses("(a)\\g{-1}"), [Feature::RelativeBackreference]);
+        assert_eq!(uses("(a)\\k<-1>"), [Feature::RubyRelativeBackreference]);
+        assert_eq!(uses("(?(?=a)ab|cd)"), [Feature::Lookahead, Feature::AssertionConditional, Feature::Conditional]);
+        assert_eq!(uses("\\h\\v\\R[\\h]"), [Feature::HorizontalSpace, Feature::VerticalSpace, Feature::Linebreak, Feature::HorizontalSpace]);
     }
 
     #[test]

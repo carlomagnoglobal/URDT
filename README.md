@@ -140,6 +140,7 @@ accepts the syntax but reads it differently. For example, JavaScript reads
 
 | Feature | `javascript` | `pcre2` | `perl` | `python` | `.NET` | `java` | `ruby` | `go` | `rust` |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `assertion_conditional` | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
 | `atomic_group` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | `backreference` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | `comment_group` | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
@@ -147,22 +148,28 @@ accepts the syntax but reads it differently. For example, JavaScript reads
 | `continue_anchor` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | `end_of_text` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `end_of_text_before_newline` | ⚠️ | ✅ | ✅ | ⚠️ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| `horizontal_space` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ✅ | ⚠️ | ❌ | ❌ |
 | `inline_flags` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `keep_out` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| `linebreak` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ |
 | `lookahead` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | `lookbehind` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | `named_backreference` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | `named_group_angle` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `named_group_python` | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ |
 | `named_group_quote` | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ |
+| `oniguruma_subroutine` | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | `posix_class` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ✅ | ✅ | ✅ |
 | `possessive_quantifier` | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ⚠️ |
 | `python_named_backreference` | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `quote_meta` | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | ✅ | ⚠️ | ✅ | ❌ |
 | `recursion` | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `relative_backreference` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
+| `ruby_relative_backreference` | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | `scoped_flags` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `start_of_text` | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | `unicode_property` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `vertical_space` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ |
 
 Measured on Node 22, PCRE2 10.42, Perl 5.38, Python 3.13, .NET 8, Java 21,
 Ruby 3.3, Go 1.24 and Rust `regex` 1.x. Other versions can differ: for
@@ -198,6 +205,13 @@ Some of the rewrites it makes:
 | `[[:alpha:]]` (PCRE2) → Java | `[\p{L}]` | Java has no POSIX brackets |
 | `(?<n>a)(b)\2` (PCRE2) → .NET | `(?<n>a)(b)\1` | .NET numbers unnamed groups before named ones |
 | `a(?#note)b` (PCRE2) → JavaScript | `ab` | JavaScript has no comment groups |
+| `a\hb` (PCRE2) → Python | `a[\t  …]b` | Python has no `\h`, so its set is spelled out (space, tab, U+00A0, U+1680, …) |
+| `\h+` (Ruby) → PCRE2 | `[0-9A-Fa-f]+` | Ruby's `\h` is a hex digit |
+| `a\vb` (Python) → PCRE2 | `a\x0Bb` | Python's `\v` is the vertical tab; PCRE2's is any vertical whitespace |
+| `a\Rb` (PCRE2) → Python | `a(?>\r\n\|[\n\x0B\f\r…])b` | `\R` spelled out, atomic like the original |
+| `(a)(b)\g{-1}` (PCRE2) → JavaScript | `(a)(b)\2` | relative backreference resolved to its group |
+| `a(?R)?b` (PCRE2) → Ruby | `a\g<0>?b` | Ruby spells recursion `\g<0>` |
+| `^b$` under `m` (PCRE2) → JavaScript | `(?:(?<![\s\S])\|(?<=[\n])(?=[\s\S]))b(?:(?![\s\S])\|(?=[\n]))` | JavaScript also breaks lines at `\r`, U+2028 and U+2029, and its `^` matches after a final newline |
 
 Runtime flags are translated too. Ruby is run without `m`, because its anchors
 are always line-based. JavaScript and Go are run without `x`, because they have
@@ -208,11 +222,18 @@ what `$`, `^`, `.`, `\d`, `\w`, `\s` and POSIX classes mean in each flavor,
 and how each flavor numbers groups. `tests/semantics.test.js` re-measures it on
 every run.
 
-`tests/translation.test.js` translates 31 constructs between every pair of
-flavors, about 1,900 pairs, and runs both engines on each. A translation must
+Under `m`, flavors disagree on what ends a line, and the semantics table
+records it. JavaScript also breaks lines at `\r`, U+2028 and U+2029. Java also
+breaks them at `\r`, U+0085, U+2028 and U+2029, and counts `\r\n` as one break.
+JavaScript, Python, .NET, Go and Rust match `^` after a final newline. Where
+source and target disagree, `^` and `$` are written with lookarounds that keep
+the source's exact rules.
+
+`tests/translation.test.js` translates 45 constructs between every pair of
+flavors, about 2,770 pairs, and runs both engines on each. A translation must
 match exactly what the source matched, or carry a warning, or be refused. A
-silent change in meaning fails the test. Current result: about 1,650 exact, 31
-warned, 245 refused.
+silent change in meaning fails the test. Current result: about 2,350 exact, 35
+warned, 386 refused.
 
 ```js
 import { translatePattern } from '@urdt/core';
@@ -402,14 +423,19 @@ CI runs `setup.sh` on every pull request (`.github/workflows/ci.yml`).
   are treated as applying to the rest of the pattern, not only the enclosing
   group. Rules that depend on group numbers (for example, a backreference to a
   group that does not exist) are left to each engine.
-- **Some escapes are not translated.** Flavor-specific escapes such as `\h`,
-  `\v` and `\R` pass through as written. Ruby reads `\h` as a hex digit, not
-  horizontal space. `\b` follows each flavor's own idea of a word character.
-- **Some constructs are refused rather than rewritten.** These are:
-  conditionals on an assertion, relative backreferences (`\g{-1}`), and
-  recursion outside PCRE2 and Perl.
-- **CRLF line ends under `m`.** JavaScript and Java treat a bare `\r` as a
-  line end in multiline mode; other flavors do not. This is not translated.
+- **Some translations carry a warning, not an exact match:**
+  - `\R` spelled out for JavaScript, Go and Rust can backtrack into `\r\n`;
+    they have no atomic groups.
+  - Go and Rust cannot keep another flavor's line rules under `m`; they have
+    no lookarounds.
+  - Unicode `\w` or `\s` moved to an ASCII-only flavor has no exact
+    equivalent.
+- **`\b` follows each flavor's own word characters.** It is not rewritten.
+- **Some constructs exist only in some engines, so they are refused
+  elsewhere:**
+  - recursion: PCRE2, Perl and Ruby;
+  - conditionals on an assertion: PCRE2, Perl and .NET;
+  - backreferences: everything except Go and Rust.
 - **A Perl or Python timeout costs a restart.** Their engines can't be
   interrupted, so the watchdog kills the helper and the next call starts a
   fresh one, which takes about 30 ms.

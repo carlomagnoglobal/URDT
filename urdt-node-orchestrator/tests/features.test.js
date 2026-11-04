@@ -17,8 +17,9 @@ test('the support table and the probes cover the same features and flavors', () 
 
 test('the universal parser recognises the feature each probe exercises', () => {
   for (const [feature, probe] of Object.entries(PROBES)) {
-    // PCRE2 supports every feature, so only syntax errors could fail here.
-    const result = analyze(probe.pattern, 'pcre2');
+    // Analyze in a flavor that supports the feature, so only syntax errors could fail here.
+    const flavor = FLAVORS.find((f) => matrix.features[feature][f] === 'supported');
+    const result = analyze(probe.pattern, flavor);
     assert.equal(result.isValid, true, `${feature}: ${result.error?.message}`);
     assert.ok(result.features.includes(feature), `${feature}: parser reported ${result.features}`);
   }
