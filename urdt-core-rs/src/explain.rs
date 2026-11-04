@@ -524,6 +524,21 @@ impl Explainer<'_> {
                 self.apply_flags(flags);
                 self.leaf(node, format!("{} for the rest of the pattern", flags_phrase(flags, self.flavor)))
             }
+            Token::FlavorSpecific(text) => {
+                let what = match text.as_str() {
+                    "\\=" => "the position of point (in a buffer; a string has none)".to_string(),
+                    "\\_<" => "the start of a symbol".to_string(),
+                    "\\_>" => "the end of a symbol".to_string(),
+                    t if t.starts_with("\\s") => format!("a character with syntax class {}", quoted(&t[2..])),
+                    t if t.starts_with("\\S") => format!("a character without syntax class {}", quoted(&t[2..])),
+                    t if t.starts_with("\\c") => format!("a character in category {}", quoted(&t[2..])),
+                    t if t.starts_with("\\C") => format!("a character not in category {}", quoted(&t[2..])),
+                    t => format!("the {} construct {t}", self.flavor),
+                };
+                let mut part = self.leaf(node, what);
+                part.notes.push(format!("{text}: {} only; no other flavor has it", self.flavor));
+                part
+            }
             Token::Comment(text) => self.leaf(node, format!("a comment, ignored: {}", quoted(text))),
             Token::Alternation(branches) => {
                 let children = branches
@@ -683,6 +698,8 @@ impl Explainer<'_> {
                 format!("the escape {text}, which is not portable POSIX"),
                 Some(format!("{text}: musl and GNU read it differently; POSIX ERE has no word boundary")),
             ),
+            "\\<" if self.flavor == "emacs" => ("the start of a word".to_string(), None),
+            "\\>" if self.flavor == "emacs" => ("the end of a word".to_string(), None),
             "\\<" => ("the start of a word".to_string(), Some("\\<: a GNU and musl extension, not portable POSIX".to_string())),
             "\\>" => ("the end of a word".to_string(), Some("\\>: a GNU and musl extension, not portable POSIX".to_string())),
             "\\b" => ("a word boundary".to_string(), None),
@@ -802,7 +819,11 @@ impl Explainer<'_> {
                 list(&flavors_where(|s| matches!(s.space, Space::Ascii(_)))),
                 list(&flavors_where(|s| s.space == Space::Posix)),
                 list(&flavors_where(|s| s.space == Space::Glibc))
-            )),
+            ) + &if flavors_where(|s| s.space == Space::Emacs).is_empty() {
+                String::new()
+            } else {
+                format!("; Emacs's whitespace syntax (no vertical tab or U+0085) in {}", list(&flavors_where(|s| s.space == Space::Emacs)))
+            }),
             _ => None,
         }
     }

@@ -60,6 +60,12 @@ const HARNESS = {
     run('g++', ['-std=c++17', '-O0', '-o', path.join(work, 'cpp-snippet'), src]);
     return run(path.join(work, 'cpp-snippet'), [], text);
   },
+  emacs: (code, text) => {
+    if (!available('emacs')) return false;
+    const input = file('emacs-input.txt', text);
+    const program = file('s.el', `(set-language-environment "UTF-8")\n(prefer-coding-system 'utf-8)\n(setq text (with-temp-buffer (insert-file-contents ${JSON.stringify(input)}) (buffer-string)))\n(defvar matches)\n${code}\n(dolist (m matches) (princ m) (princ "\\x01"))\n`);
+    return run('emacs', ['-Q', '--batch', '-l', program], '');
+  },
   posix: (code, text) => {
     if (!available('grep')) return false;
     const command = code.split('\n').find((l) => l.startsWith('grep')).replace('file.txt', file('input.txt', text));

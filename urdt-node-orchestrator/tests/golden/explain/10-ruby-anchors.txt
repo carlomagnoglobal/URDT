@@ -1,11 +1,11 @@
 (?<w>\w+)(x)?^$   [ruby]
 ├─ (?<w>\w+)   capture group 1, named "w"
-│              ↳ named group (?<name>…): not supported in python, posix, cpp
+│              ↳ named group (?<name>…): not supported in python, posix, cpp; emacs reads it differently
 │  └─ \w+      a word character (A-Z, a-z, 0-9 or _), one or more times
-│              ↳ \w: ASCII letters, digits and _ only in javascript, java, ruby, go; Unicode letters and digits in pcre2, perl, python, .NET, rust, posix, cpp, icu
+│              ↳ \w: ASCII letters, digits and _ only in javascript, java, ruby, go; Unicode letters and digits in pcre2, perl, python, .NET, rust, posix, cpp, icu, emacs
 ├─ (x)?        optionally:
 │  └─ (x)      a group that does not capture: in ruby, plain groups don't capture when named groups exist
 │     └─ x     the character "x"
 ├─ ^           the start of a line (after a newline)
-│              ↳ ^ and $ under m: lines end only at a newline in pcre2, perl, python, .NET, ruby, go, rust, posix; javascript also ends lines at a carriage return, U+2028 (line separator), and U+2029 (paragraph separator); java, icu also end lines at a carriage return, U+0085 (next line), U+2028 (line separator), and U+2029 (paragraph separator), and \r\n counts as one break; cpp also ends lines at a carriage return
+│              ↳ ^ and $ under m: lines end only at a newline in pcre2, perl, python, .NET, ruby, go, rust, posix, emacs; javascript also ends lines at a carriage return, U+2028 (line separator), and U+2029 (paragraph separator); java, icu also end lines at a carriage return, U+0085 (next line), U+2028 (line separator), and U+2029 (paragraph separator), and \r\n counts as one break; cpp also ends lines at a carriage return
 └─ $           the end of a line (before a newline)

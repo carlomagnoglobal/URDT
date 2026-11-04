@@ -59,6 +59,7 @@ const CHECKS = {
     build: 'run `urdt build-engines` (needs JDK 20 or newer)',
   },
   ruby: { command: [env.URDT_RUBY ?? 'ruby', ['--version']], install: 'install Ruby 3.2 or newer' },
+  emacs: { command: [env.URDT_EMACS ?? 'emacs', ['--version']], install: 'install Emacs 27 or newer (for example the emacs-nox package)' },
   go: wasmHelper(['go', 'urdt-go.wasm'], 'Go 1.22 or newer'),
   posix: wasmHelper(['posix', 'urdt-posix.wasm'], 'Rust and the wasm32-wasip1 target'),
   cpp: nativeHelper(['cpp', 'urdt-cpp'], 'g++ 11 or newer'),

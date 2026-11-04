@@ -9,6 +9,8 @@ import { runEngine } from '../src/engines/index.js';
 // The backreference defeats the anti-backtracking caches in Perl, Java and
 // Ruby, so this runs away on every backtracking engine (plain (a+)+$ does not).
 const HOSTILE = { pattern: '(a+)+\\1$', target: `${'a'.repeat(30)}!` };
+// The same pattern in Emacs's syntax, where groups are written \\( \\).
+const HOSTILE_IN = { emacs: '\\(a+\\)+\\1$' };
 
 // Wall-clock ceiling: 200ms budget + 50ms watchdog grace, plus headroom for slow CI machines.
 const CEILING_MS = 450;
@@ -25,6 +27,7 @@ const STOPPED_BY = {
   ruby: 'its native timeout',
   icu: 'its native timeout',
   cpp: 'the watchdog',
+  emacs: 'the watchdog',
 };
 
 for (const [flavor, mechanism] of Object.entries(STOPPED_BY)) {
@@ -32,7 +35,7 @@ for (const [flavor, mechanism] of Object.entries(STOPPED_BY)) {
     await runEngine(flavor, { pattern: 'a', target: 'a' }); // start the helper outside the measurement
 
     const started = performance.now();
-    const r = await runEngine(flavor, HOSTILE);
+    const r = await runEngine(flavor, { ...HOSTILE, pattern: HOSTILE_IN[flavor] ?? HOSTILE.pattern });
     const wallMs = performance.now() - started;
 
     assert.equal(r.isValid, false, `${flavor} finished instead of being stopped`);
@@ -44,7 +47,7 @@ for (const [flavor, mechanism] of Object.entries(STOPPED_BY)) {
       assert.match(r.error.message, /exceeded 200ms/);
     }
 
-    const next = await runEngine(flavor, { pattern: '\\d+', target: 'a1 b22' });
+    const next = await runEngine(flavor, { pattern: flavor === 'emacs' ? '[0-9]+' : '\\d+', target: 'a1 b22' });
     assert.deepEqual(next.matches.map((m) => m.value), ['1', '22'], `${flavor} after the timeout`);
   });
 }

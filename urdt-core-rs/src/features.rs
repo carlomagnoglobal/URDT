@@ -7,7 +7,7 @@
 //!
 //! Measured on: Node 22 (V8), PCRE2 10.45, Perl 5.38, Python 3.13, .NET 8,
 //! Java 21, Ruby 3.3 (Onigmo), Go 1.24 (RE2), Rust regex 1.x, POSIX ERE (musl),
-//! C++ std::regex (libstdc++, GCC 13), ICU 74.
+//! C++ std::regex (libstdc++, GCC 13), ICU 74, Emacs 29.
 
 use crate::transpile::FLAVORS;
 use serde::Serialize;
@@ -95,40 +95,41 @@ impl Feature {
     }
 }
 
-// Columns follow FLAVORS: javascript pcre2 perl python .NET java ruby go rust posix cpp icu.
+// Columns follow FLAVORS: javascript pcre2 perl python .NET java ruby go rust posix cpp icu emacs.
+// Emacs is probed in its own spelling where it has one (\(a\)\1, \`, \').
 // Y = supported, - = rejected, ~ = accepted with a different meaning.
 const TABLE: &[(Feature, &str)] = &[
-    (Feature::Lookahead, "YYYYYYY---YY"),
-    (Feature::Lookbehind, "YYYYYYY----Y"),
-    (Feature::Backreference, "YYYYYYY--~YY"),
-    (Feature::NamedGroupAngle, "YYY-YYYYY--Y"),
-    (Feature::NamedGroupPython, "-YYY---YY---"),
-    (Feature::NamedGroupQuote, "-YY-Y-Y-----"),
-    (Feature::NamedBackreference, "YYY-YYY----Y"),
-    (Feature::PythonNamedBackreference, "-YYY--------"),
-    (Feature::AtomicGroup, "-YYYYYY----Y"),
-    (Feature::PossessiveQuantifier, "-YYY-YY-~~~Y"),
-    (Feature::Conditional, "-YYYY-Y-----"),
-    (Feature::KeepOut, "~YY---Y--~~~"),
-    (Feature::InlineFlags, "-YYYYYYYY--Y"),
-    (Feature::ScopedFlags, "-YYYYYYYY--Y"),
-    (Feature::StartOfText, "~YYYYYYYY~~Y"),
-    (Feature::EndOfText, "~YY-YYYYY~~Y"),
-    (Feature::EndOfTextBeforeNewline, "~YY~YYY--~~Y"),
-    (Feature::UnicodeProperty, "~YY-YYYYY--Y"),
-    (Feature::Recursion, "-YY---------"),
-    (Feature::ContinueAnchor, "~YY-YYY--~~Y"),
-    (Feature::CommentGroup, "-YYYY-Y----Y"),
-    (Feature::QuoteMeta, "~Y~--Y~Y-~~Y"),
-    (Feature::PosixClass, "~YY~~~YYYYYY"),
+    (Feature::Lookahead, "YYYYYYY---YY~"),
+    (Feature::Lookbehind, "YYYYYYY----Y~"),
+    (Feature::Backreference, "YYYYYYY--~YYY"),
+    (Feature::NamedGroupAngle, "YYY-YYYYY--Y~"),
+    (Feature::NamedGroupPython, "-YYY---YY---~"),
+    (Feature::NamedGroupQuote, "-YY-Y-Y-----~"),
+    (Feature::NamedBackreference, "YYY-YYY----Y~"),
+    (Feature::PythonNamedBackreference, "-YYY--------~"),
+    (Feature::AtomicGroup, "-YYYYYY----Y~"),
+    (Feature::PossessiveQuantifier, "-YYY-YY-~~~Y~"),
+    (Feature::Conditional, "-YYYY-Y-----~"),
+    (Feature::KeepOut, "~YY---Y--~~~~"),
+    (Feature::InlineFlags, "-YYYYYYYY--Y~"),
+    (Feature::ScopedFlags, "-YYYYYYYY--Y~"),
+    (Feature::StartOfText, "~YYYYYYYY~~YY"),
+    (Feature::EndOfText, "~YY-YYYYY~~YY"),
+    (Feature::EndOfTextBeforeNewline, "~YY~YYY--~~Y~"),
+    (Feature::UnicodeProperty, "~YY-YYYYY--Y~"),
+    (Feature::Recursion, "-YY---------~"),
+    (Feature::ContinueAnchor, "~YY-YYY--~~Y~"),
+    (Feature::CommentGroup, "-YYYY-Y----Y~"),
+    (Feature::QuoteMeta, "~Y~--Y~Y-~~Y~"),
+    (Feature::PosixClass, "~YY~~~YYYYYYY"),
     // Ruby reads \h as a hex digit; elsewhere \v is the single vertical-tab character.
-    (Feature::HorizontalSpace, "~YY--Y~--~~Y"),
-    (Feature::VerticalSpace, "~YY~~Y~~~~~Y"),
-    (Feature::Linebreak, "~YY--YY--~~Y"),
-    (Feature::RelativeBackreference, "~YY---~-----"),
-    (Feature::RubyRelativeBackreference, "~-----Y--~~-"),
-    (Feature::AssertionConditional, "-YY-Y-------"),
-    (Feature::OnigurumaSubroutine, "~Y----Y--~~~"),
+    (Feature::HorizontalSpace, "~YY--Y~--~~Y~"),
+    (Feature::VerticalSpace, "~YY~~Y~~~~~Y~"),
+    (Feature::Linebreak, "~YY--YY--~~Y~"),
+    (Feature::RelativeBackreference, "~YY---~-----~"),
+    (Feature::RubyRelativeBackreference, "~-----Y--~~-~"),
+    (Feature::AssertionConditional, "-YY-Y-------~"),
+    (Feature::OnigurumaSubroutine, "~Y----Y--~~~~"),
 ];
 
 /// How `flavor` treats `feature`, or `None` for an unknown flavor.
