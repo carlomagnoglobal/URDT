@@ -86,8 +86,9 @@ test('a timeout in one helper does not disturb calls queued behind it', async ()
 });
 
 test('linear-time engines finish the same pattern family without a timeout', async () => {
-  // Go and Rust reject backreferences outright, and (a+)+$ runs in linear time on them.
-  for (const flavor of ['go', 'rust']) {
+  // Go and Rust reject backreferences outright, and (a+)+$ runs in linear time on
+  // them. musl's POSIX engine does not backtrack either.
+  for (const flavor of ['go', 'rust', 'posix']) {
     const r = await runEngine(flavor, { pattern: '(a+)+$', target: `${'a'.repeat(5000)}!` });
     assert.equal(r.isValid, true, flavor);
     assert.deepEqual(r.matches, [], flavor);

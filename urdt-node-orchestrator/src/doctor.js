@@ -44,6 +44,7 @@ const CHECKS = {
   },
   ruby: { command: [env.URDT_RUBY ?? 'ruby', ['--version']], install: 'install Ruby 3.2 or newer' },
   go: wasmHelper(['go', 'urdt-go.wasm'], 'Go 1.22 or newer'),
+  posix: wasmHelper(['posix', 'urdt-posix.wasm'], 'Rust and the wasm32-wasip1 target'),
 };
 
 function commandVersion([command, args]) {

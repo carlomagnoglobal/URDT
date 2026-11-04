@@ -38,7 +38,7 @@ pub fn explain(pattern: &str, flavor: &str, flags: &str) -> Result<Explanation, 
     let Some(sem) = semantics(flavor) else {
         return Err((format!("unknown flavor '{flavor}'; expected one of {FLAVORS:?}"), 0));
     };
-    let parsed = syntax::parse(pattern, flags.contains('x')).map_err(|e| (e.message, e.index))?;
+    let parsed = syntax::parse_for(pattern, flavor, flags.contains('x')).map_err(|e| (e.message, e.index))?;
 
     let mut groups = Vec::new();
     collect_groups(&parsed.ast, &mut groups);
@@ -462,6 +462,9 @@ impl Explainer<'_> {
             }
             Token::Backreference { index: Some(n), .. } => {
                 let mut part = self.leaf(node, format!("the same text that group {n} matched"));
+                if self.flavor == "posix" {
+                    part.notes.push("\\1 in POSIX ERE: musl accepts it but it never matches; GNU grep -E supports it".to_string());
+                }
                 if self.groups.iter().any(|(_, name)| name.is_some()) {
                     part.notes.push(
                         "numbered reference with named groups present: .NET numbers unnamed groups first, \
@@ -537,7 +540,14 @@ impl Explainer<'_> {
                         _ => self.node(b),
                     })
                     .collect::<Vec<_>>();
-                self.parent(node, format!("one of {} alternatives:", children.len()), children)
+                let mut part = self.parent(node, format!("one of {} alternatives:", children.len()), children);
+                if self.sem.leftmost_longest {
+                    part.notes.push(format!(
+                        "|: {} takes whichever alternative gives the longest match; backtracking flavors take the first that succeeds",
+                        self.flavor
+                    ));
+                }
+                part
             }
             Token::Concat(items) => {
                 let parts = self.sequence(items);
@@ -560,6 +570,17 @@ impl Explainer<'_> {
     }
 
     fn dot(&self, node: &Node) -> Explained {
+        if self.sem.newline_flag_restricts {
+            return if self.multiline {
+                let mut part = self.leaf(node, "any character except a newline".to_string());
+                part.notes.push(".: under m (REG_NEWLINE), posix's . and [^…] never match a newline".to_string());
+                part
+            } else {
+                let mut part = self.leaf(node, "any character, including line breaks".to_string());
+                part.notes.push(".: posix's . matches newlines too, unless m (REG_NEWLINE) is on".to_string());
+                part
+            };
+        }
         if self.dotall {
             return self.leaf(node, "any character, including line breaks".to_string());
         }
@@ -568,6 +589,9 @@ impl Explainer<'_> {
         let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
         for flavor in FLAVORS {
             let Some(s) = semantics(flavor) else { continue };
+            if s.newline_flag_restricts {
+                continue; // follows m instead of s; described on its own
+            }
             match groups.iter_mut().find(|(set, _)| *set == s.dot_excludes) {
                 Some((_, members)) => members.push(flavor),
                 None => groups.push((s.dot_excludes, vec![*flavor])),
@@ -586,7 +610,12 @@ impl Explainer<'_> {
                 format!("{} {verb} {}", list(members), join_and(&extra))
             })
             .collect();
-        part.notes.push(format!(".: {}", described.join("; ")));
+        let restricted = flavors_where(|s| s.newline_flag_restricts);
+        part.notes.push(format!(
+            ".: {}; in {} it matches everything unless m",
+            described.join("; "),
+            list(&restricted)
+        ));
         part
     }
 
@@ -650,6 +679,12 @@ impl Explainer<'_> {
                 Some("\\Z: in python it means the very end; elsewhere it also allows a final newline".to_string()),
             ),
             "\\Z" => (end_or_newline.to_string(), None),
+            "\\b" | "\\B" if self.flavor == "posix" => (
+                format!("the escape {text}, which is not portable POSIX"),
+                Some(format!("{text}: musl and GNU read it differently; POSIX ERE has no word boundary")),
+            ),
+            "\\<" => ("the start of a word".to_string(), Some("\\<: a GNU and musl extension, not portable POSIX".to_string())),
+            "\\>" => ("the end of a word".to_string(), Some("\\>: a GNU and musl extension, not portable POSIX".to_string())),
             "\\b" => ("a word boundary".to_string(), None),
             "\\B" => ("not a word boundary".to_string(), None),
             "\\G" => ("where the previous match ended".to_string(), None),
@@ -760,10 +795,12 @@ impl Explainer<'_> {
                 list(&flavors_where(|s| s.unicode_word))
             )),
             "s" => Some(format!(
-                "\\s: all Unicode whitespace in {}; javascript's set (no U+0085) in {}; ASCII only in {}",
+                "\\s: all Unicode whitespace in {}; javascript's set (no U+0085) in {}; ASCII only in {}; \
+                 musl's set (U+0085, but no no-break spaces) in {}",
                 list(&flavors_where(|s| s.space == Space::Unicode)),
                 list(&flavors_where(|s| s.space == Space::JavaScript)),
-                list(&flavors_where(|s| matches!(s.space, Space::Ascii(_))))
+                list(&flavors_where(|s| matches!(s.space, Space::Ascii(_)))),
+                list(&flavors_where(|s| s.space == Space::Posix))
             )),
             _ => None,
         }
@@ -817,6 +854,17 @@ mod tests {
     fn features_carry_notes_on_unsupported_flavors() {
         let p = parts("(?<=a)b", "pcre2");
         assert!(p[0].notes.iter().any(|n| n.contains("not supported in go, rust")), "{:?}", p[0].notes);
+    }
+
+    #[test]
+    fn posix_wording() {
+        assert_eq!(parts("a.b", "posix")[1].description, "any character, including line breaks");
+        let m = explain("a.b", "posix", "m").unwrap().parts;
+        assert_eq!(m[1].description, "any character except a newline");
+        let alt = parts("a|ab", "posix");
+        assert!(alt[0].notes[0].contains("longest"));
+        // A backslash in a POSIX bracket is literal.
+        assert_eq!(parts("[\\d]", "posix")[0].description, "one character: \"\\\\\" or \"d\"");
     }
 
     #[test]

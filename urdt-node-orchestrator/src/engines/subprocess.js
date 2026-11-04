@@ -143,8 +143,9 @@ function helperFor({ flavor, command, args }) {
   return helpers.get(key);
 }
 
-export async function runHelper({ flavor, command, args, pattern, flags, target, timeoutMs = MATCH_TIMEOUT_MS }) {
-  const outcome = await helperFor({ flavor, command, args }).request({ pattern, flags, target }, timeoutMs);
+export async function runHelper({ flavor, command, args, pattern, flags, target, groupNames, timeoutMs = MATCH_TIMEOUT_MS }) {
+  const payload = groupNames?.length ? { pattern, flags, target, groupNames } : { pattern, flags, target };
+  const outcome = await helperFor({ flavor, command, args }).request(payload, timeoutMs);
   if (outcome.timedOut) return timeoutFailure(flavor, timeoutMs, outcome.elapsedMs);
   if (outcome.error) return failure(flavor, outcome.error, 0, outcome.elapsedMs);
   return unifiedResult(flavor, outcome.body, outcome.elapsedMs);

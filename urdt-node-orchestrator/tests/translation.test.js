@@ -58,6 +58,16 @@ const CONSTRUCTS = [
   { name: 'JavaScript line anchors under m', source: 'javascript', pattern: '^b$', flags: 'm', targets: ['a\rb\rc', 'a\u2028b\u2028'] },
   { name: 'Java line anchors under m', source: 'java', pattern: '^b$', flags: 'm', targets: ['a\r\nb\r\nc', 'a\u0085b'] },
   { name: '^ after a final line break', source: 'python', pattern: '^', flags: 'm', targets: ['a\n'] },
+  // POSIX ERE (musl): its own syntax and leftmost-longest matching.
+  { name: 'POSIX leftmost-longest', source: 'posix', pattern: '(a|ab)(c|bcd)', targets: ['abcd', 'xabcx'] },
+  { name: 'POSIX longest alternative', source: 'posix', pattern: 'in|int|integer', targets: ['integer int'] },
+  { name: 'POSIX bracket backslash', source: 'posix', pattern: '[\\d.]+', targets: ['a\\d.5'] },
+  { name: 'POSIX ] first in a bracket', source: 'posix', pattern: '[]a-]+', targets: ['x]a-b'] },
+  { name: "POSIX . without m", source: 'posix', pattern: 'a.b', targets: ['a\nb', 'axb'] },
+  { name: 'POSIX m stops [^…] at a newline', source: 'posix', pattern: '[^x]+', flags: 'm', targets: ['ab\ncd'] },
+  { name: 'POSIX classes', source: 'posix', pattern: '[[:digit:]]+[[:alpha:]]', targets: ['٣1é', '12a'] },
+  { name: 'POSIX stacked quantifiers', source: 'posix', pattern: 'a+?b', targets: ['aab', 'b'] },
+  { name: 'named groups into POSIX', source: 'pcre2', pattern: '(?<y>\\d{4})-(?:\\d\\d)', targets: ['in 2024-05'] },
 ];
 
 async function run(flavor, pattern, flags, targets) {
@@ -133,6 +143,12 @@ const MUST_TRANSLATE = [
   ['recursion', 'pcre2', 'ruby', 'a\\g<0>?b'],
   ['Ruby subroutine call', 'ruby', 'perl', '(a|b(?1)c)'],
   ['line anchors under m with other breaks', 'pcre2', 'javascript', '(?:(?<![\\s\\S])|(?<=[\\n])(?=[\\s\\S]))b(?:(?![\\s\\S])|(?=[\\n]))'],
+  ['. and line breaks', 'pcre2', 'posix', 'a[^\n]b'],
+  ['named groups into POSIX', 'pcre2', 'posix', '([[:digit:]]{4})-([[:digit:]][[:digit:]])'],
+  ['POSIX bracket backslash', 'posix', 'pcre2', '[\\\\d.]+'],
+  ["POSIX . without m", 'posix', 'javascript', 'a[\\s\\S]b'],
+  ['POSIX m stops [^…] at a newline', 'posix', 'java', '[^x\\n]+'],
+  ['POSIX stacked quantifiers', 'posix', 'pcre2', '(?:a+)?b'],
 ];
 
 const MUST_REFUSE = [
@@ -144,6 +160,9 @@ const MUST_REFUSE = [
   ['\\A', 'pcre2', 'javascript', 'm'],
   ['assertion conditional', 'pcre2', 'python'],
   ['recursion', 'pcre2', 'java'],
+  ['lookbehind', 'pcre2', 'posix'],
+  ['inline flag', 'pcre2', 'posix'],
+  ['possessive quantifier', 'pcre2', 'posix'],
 ];
 
 test('the promised rewrites happen, and translate faithfully', async () => {

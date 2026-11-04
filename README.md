@@ -1,7 +1,7 @@
 # URDT — Universal Regex Designer & Tester
 
-Write a regular expression once and test it on the real engine of nine
-languages. URDT runs each pattern natively, returns one result shape for every
+Write a regular expression once and test it on the real engines of ten
+flavors. URDT runs each pattern natively, returns one result shape for every
 flavor, and reports where the flavors disagree.
 
 ```bash
@@ -23,7 +23,7 @@ the syntax of the flavor you write in, and every flavor updates as you type:
   pattern.
 - **Shareable:** the address bar keeps the pattern, flags and text.
 
-![The URDT playground: one PCRE2 pattern run on nine flavors](docs/playground.png)
+![The URDT playground: one PCRE2 pattern run on every flavor](docs/playground.png)
 
 It runs on 127.0.0.1 only and has no dependencies. It rejects requests from
 other websites: other `Host` headers and non-JSON posts. Use `--port <n>` to
@@ -42,6 +42,25 @@ change the port.
 | `ruby` | Onigmo | Ruby helper | `i s x` | `^` and `$` are always line-based, so `m` is rejected |
 | `go` | RE2 (`regexp`, Go 1.24) | WebAssembly, run by Node | `i m s` | Linear time. No backreferences, lookarounds or `x` |
 | `rust` | `regex` crate | WASM, in-process | `i m s x` | Linear time. No backreferences or lookarounds |
+| `posix` | POSIX ERE: `regcomp` with `REG_EXTENDED` (musl) | WebAssembly, run by Node | `i m` | Leftmost-longest. `m` is `REG_NEWLINE`; no `s` or `x` |
+
+`posix` is the regex of `grep -E`, `sed -E`, `awk` and Bash's `=~`. It runs on
+musl's engine (from wasi-libc), so it behaves the same on every machine. It
+differs from every other flavor here:
+
+- **Longest match wins.** `a|ab` on `ab` matches `ab`; every other flavor
+  matches `a`.
+- **Brackets have no escapes.** In `[\d]` the backslash is a literal
+  character, and `]` goes first to be a member: `[]a]`.
+- **`.` matches newlines** unless `m` is on. `m` (`REG_NEWLINE`) also stops
+  `[^…]` at a newline.
+- **No `(?…)` syntax** at all: no lazy quantifiers, lookarounds, non-capturing
+  or named groups, or inline flags. `a+?` means `(a+)?`.
+
+Translating into `posix` writes only portable POSIX ERE (`[[:digit:]]`, not
+`\d`), so the result also works with GNU and BSD tools. POSIX has no named
+groups: URDT keeps track of which numbered group each name became, and reports
+groups by name as usual.
 
 Flags are canonical letters: `i` ignore case, `m` multiline anchors, `s` dot
 matches newline, `x` extended (whitespace and comments). A flag a flavor cannot
@@ -90,6 +109,7 @@ WebAssembly, the watchdog usually comes first.
 | `perl`, `python` | watchdog kill (their engines can't be interrupted) | restarted on the next call |
 | `go` | the watchdog, only on very long texts: linear time, but as WebAssembly about 35 ms per 100,000 characters | restarted on the next call |
 | `rust` | not needed: linear time | — |
+| `posix` | not needed in practice: musl's engine does not backtrack | restarted on the next call if the watchdog fires |
 
 Helpers start once and are reused. Startup has its own budget and never counts
 against the match budget. A warm helper typically answers in a few
@@ -120,7 +140,7 @@ flavor's output against it. URDT adds three things:
 
 Groups that did not take part in a match are `null`, because JSON has no
 `undefined`. `metrics.stepsTaken` is optional in the spec, and none of the
-nine engines exposes a step count, so it is omitted.
+engines exposes a step count, so it is omitted.
 
 ### Error positions
 
@@ -131,7 +151,7 @@ pattern. `indexSource` says where it came from:
 | `indexSource` | Meaning | Flavors |
 |---|---|---|
 | `engine` | The flavor's own engine reported it. PCRE2's byte offsets and Python's code-point offsets are converted to UTF-16, and Perl's is read from its `<-- HERE` marker | `pcre2`, `perl`, `python`, `.NET`, `java`, `rust` |
-| `core` | The engine gives no position, so URDT's universal parser supplies one | `javascript`, `ruby`, `go` |
+| `core` | The engine gives no position, so URDT's universal parser supplies one | `javascript`, `ruby`, `go`, `posix` |
 | `none` | Not a place in the pattern (a timeout, an unsupported flag, a helper failure); `index` is 0 | any |
 
 Engines disagree about *where* an error is. For `ab(cd`, Python and Rust
@@ -161,41 +181,41 @@ pattern on that flavor's real engine (`tests/feature-probes.js`), and
 accepts the syntax but reads it differently. For example, JavaScript reads
 `\A` as a literal `A`.
 
-| Feature | `javascript` | `pcre2` | `perl` | `python` | `.NET` | `java` | `ruby` | `go` | `rust` |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `assertion_conditional` | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| `atomic_group` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| `backreference` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| `comment_group` | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
-| `conditional` | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ |
-| `continue_anchor` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| `end_of_text` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `end_of_text_before_newline` | ⚠️ | ✅ | ✅ | ⚠️ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| `horizontal_space` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ✅ | ⚠️ | ❌ | ❌ |
-| `inline_flags` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `keep_out` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| `linebreak` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ |
-| `lookahead` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| `lookbehind` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| `named_backreference` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ |
-| `named_group_angle` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `named_group_python` | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ |
-| `named_group_quote` | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ |
-| `oniguruma_subroutine` | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| `posix_class` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ✅ | ✅ | ✅ |
-| `possessive_quantifier` | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ⚠️ |
-| `python_named_backreference` | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| `quote_meta` | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | ✅ | ⚠️ | ✅ | ❌ |
-| `recursion` | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| `relative_backreference` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
-| `ruby_relative_backreference` | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| `scoped_flags` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `start_of_text` | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `unicode_property` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `vertical_space` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ |
+| Feature | `javascript` | `pcre2` | `perl` | `python` | `.NET` | `java` | `ruby` | `go` | `rust` | `posix` |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `assertion_conditional` | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `atomic_group` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| `backreference` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ⚠️ |
+| `comment_group` | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| `conditional` | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| `continue_anchor` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ⚠️ |
+| `end_of_text` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ |
+| `end_of_text_before_newline` | ⚠️ | ✅ | ✅ | ⚠️ | ✅ | ✅ | ✅ | ❌ | ❌ | ⚠️ |
+| `horizontal_space` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ✅ | ⚠️ | ❌ | ❌ | ⚠️ |
+| `inline_flags` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `keep_out` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ⚠️ |
+| `linebreak` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ |
+| `lookahead` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| `lookbehind` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| `named_backreference` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
+| `named_group_angle` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `named_group_python` | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ |
+| `named_group_quote` | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| `oniguruma_subroutine` | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ⚠️ |
+| `posix_class` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ✅ | ✅ | ✅ | ✅ |
+| `possessive_quantifier` | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ⚠️ |
+| `python_named_backreference` | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `quote_meta` | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | ✅ | ⚠️ | ✅ | ❌ | ⚠️ |
+| `recursion` | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `relative_backreference` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
+| `ruby_relative_backreference` | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ⚠️ |
+| `scoped_flags` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `start_of_text` | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ |
+| `unicode_property` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `vertical_space` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 
 Measured on Node 22, PCRE2 10.45, Perl 5.38, Python 3.13, .NET 8, Java 21,
-Ruby 3.3, Go 1.24 and Rust `regex` 1.x. Other versions can differ: for
+Ruby 3.3, Go 1.24, Rust `regex` 1.x and musl's POSIX regex (wasi-libc). Other versions can differ: for
 example, Python 3.14 adds `\z`.
 
 ## Translation
@@ -234,6 +254,10 @@ Some of the rewrites it makes:
 | `a\Rb` (PCRE2) → Python | `a(?>\r\n\|[\n\x0B\f\r…])b` | `\R` spelled out, atomic like the original |
 | `(a)(b)\g{-1}` (PCRE2) → JavaScript | `(a)(b)\2` | relative backreference resolved to its group |
 | `a(?R)?b` (PCRE2) → Ruby | `a\g<0>?b` | Ruby spells recursion `\g<0>` |
+| `(?<y>\d{4})(?:-\d\d)?` (PCRE2) → POSIX | `([[:digit:]]{4})(-[[:digit:]][[:digit:]])?` | POSIX has only capturing groups and no `\d`; group 1 is still reported as `y` |
+| `a.b` (PCRE2) → POSIX | `a[^⏎]b` | POSIX's `.` matches newlines, so a real newline (⏎) goes in the bracket: brackets have no escapes |
+| `[\d.]` (POSIX) → PCRE2 | `[\\d.]` | in POSIX the backslash is a member, not an escape |
+| `a+?` (POSIX) → PCRE2 | `(?:a+)?` | POSIX stacks quantifiers; there is no lazy `+?` |
 | `^b$` under `m` (PCRE2) → JavaScript | `(?:(?<![\s\S])\|(?<=[\n])(?=[\s\S]))b(?:(?![\s\S])\|(?=[\n]))` | JavaScript also breaks lines at `\r`, U+2028 and U+2029, and its `^` matches after a final newline |
 
 Runtime flags are translated too. Ruby is run without `m`, because its anchors
@@ -252,11 +276,11 @@ JavaScript, Python, .NET, Go and Rust match `^` after a final newline. Where
 source and target disagree, `^` and `$` are written with lookarounds that keep
 the source's exact rules.
 
-`tests/translation.test.js` translates 45 constructs between every pair of
-flavors, about 2,770 pairs, and runs both engines on each. A translation must
+`tests/translation.test.js` translates 54 constructs between every pair of
+flavors, about 4,100 pairs, and runs both engines on each. A translation must
 match exactly what the source matched, or carry a warning, or be refused. A
-silent change in meaning fails the test. Current result: about 2,350 exact, 35
-warned, 386 refused.
+silent change in meaning fails the test. Current result: about 3,400 exact, 72
+warned, 608 refused.
 
 ```js
 import { translatePattern } from '@urdt/core';
@@ -349,7 +373,7 @@ npx urdt build-engines     # build the .NET and Java helpers
 
 | Flavors | What they need |
 |---|---|
-| JavaScript, Rust, PCRE2, Go | nothing but Node: Rust, PCRE2 and Go are bundled WebAssembly |
+| JavaScript, Rust, PCRE2, Go, POSIX | nothing but Node: Rust, PCRE2, Go and POSIX are bundled WebAssembly |
 | Python, Perl, Ruby | their runtime (Python 3, Perl 5, Ruby 3.2+) |
 | .NET, Java | a one-time `urdt build-engines`, with their toolchain installed |
 
@@ -465,12 +489,19 @@ CI runs `setup.sh` on every pull request (`.github/workflows/ci.yml`).
     no lookarounds.
   - Unicode `\w` or `\s` moved to an ASCII-only flavor has no exact
     equivalent.
+  - Between `posix` and any other flavor, alternation or more than one
+    variable quantifier can pick a different match: POSIX takes the longest,
+    the others the first that succeeds.
+  - Under `m`, `posix`'s `[^…]` never matches a newline; other flavors'
+    negated classes do.
 - **`\b` follows each flavor's own word characters.** It is not rewritten.
 - **Some constructs exist only in some engines, so they are refused
   elsewhere:**
   - recursion: PCRE2, Perl and Ruby;
   - conditionals on an assertion: PCRE2, Perl and .NET;
-  - backreferences: everything except Go and Rust.
+  - backreferences: everything except Go, Rust and POSIX (musl accepts `\1` in
+    ERE but never matches it; GNU supports it);
+  - lazy quantifiers, lookarounds, `\b` and inline flags: not in POSIX ERE.
 - **A Perl or Python timeout costs a restart.** Their engines can't be
   interrupted, so the watchdog kills the helper and the next call starts a
   fresh one, which takes about 30 ms.

@@ -25,8 +25,8 @@ test('the packed tarball ships sources and the WASM core, never build outputs or
     'src/index.js', 'src/cli.js', 'src/serve.js', 'src/playground/index.html', 'types/index.d.ts', 'LICENSE', 'README.md',
     'native/urdt-wasm/urdt_core_rs.js', 'native/urdt-wasm/urdt_core_rs_bg.wasm', 'native/urdt-wasm/package.json',
     'engines/python/urdt_match.py', 'engines/java/UrdtMatch.java',
-    // PCRE2 and Go ship prebuilt as WebAssembly, so they work with nothing but Node.
-    'engines/run-wasi.mjs', 'engines/pcre2/urdt-pcre2.wasm', 'engines/go/urdt-go.wasm',
+    // PCRE2, Go and POSIX ship prebuilt as WebAssembly, so they work with nothing but Node.
+    'engines/run-wasi.mjs', 'engines/pcre2/urdt-pcre2.wasm', 'engines/go/urdt-go.wasm', 'engines/posix/urdt-posix.wasm',
   ]) {
     assert.ok(files.includes(required), `missing from package: ${required}`);
   }
@@ -38,7 +38,8 @@ test('doctor reports every flavor ready on a fully set-up machine', async () => 
   const entries = await urdt.doctor();
   assert.deepEqual(entries.map((e) => e.flavor), [...urdt.FLAVORS]);
   for (const e of entries) assert.equal(e.status, 'ready', `${e.flavor}: ${e.detail}`);
-  assert.match(urdt.renderDoctor(entries), /9 of 9 flavors ready/);
+  const n = urdt.FLAVORS.length;
+  assert.match(urdt.renderDoctor(entries), new RegExp(`${n} of ${n} flavors ready`));
 });
 
 test('doctor names a missing runtime and how to fix it', () => {

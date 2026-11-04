@@ -62,7 +62,7 @@ pub fn analyze_pattern(pattern: &str, flavor: &str, flags: &str) -> String {
         }));
     }
 
-    let parsed = match syntax::parse(pattern, flags.contains('x')) {
+    let parsed = match syntax::parse_for(pattern, flavor, flags.contains('x')) {
         Ok(parsed) => parsed,
         Err(err) => {
             return to_json(json!({
@@ -147,6 +147,7 @@ pub fn transpile_pattern(pattern: &str, from: &str, to: &str, flags: &str) -> St
             "pattern": out.pattern,
             "flags": out.flags,
             "rewrites": out.rewrites,
+            "groupNames": out.group_names,
             "warnings": out.warnings,
         })),
         Err(error) => to_json(json!({ "ok": false, "error": error })),
