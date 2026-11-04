@@ -182,37 +182,25 @@ info "Resolving Node.js environment packages..."
     cd urdt-node-orchestrator
     npm install
 
-    mkdir -p src
-    if [ ! -f "src/index.js" ]; then
-        cat << 'EOF' > src/index.js
-import { compile_and_validate } from '../native/urdt-wasm/urdt_core_rs.js';
-import pc from 'picocolors';
+    # --- Step 9: Build the PCRE2, .NET, Java and Go helpers ---
+    # Same builder the npm package uses (`urdt build-engines`). --strict fails
+    # setup if any toolchain is missing.
+    info "Building engine helpers..."
+    node src/cli.js build-engines --strict
 
-console.log(pc.cyan('\n[URDT System Diagnostic Active]'));
-const result = compile_and_validate('^[A-Z]+$', 'javascript');
-console.log(pc.green('WASM Subsystem Hook Success! Raw Output:'), result);
-EOF
-    fi
-
-    # --- Step 9: Sanity check ---
-    info "Running subsystem sanity verification harness..."
-    node src/index.js
+    # --- Step 9a: Sanity check ---
+    info "Checking every flavor (urdt doctor)..."
+    node src/cli.js doctor
+    info "Running subsystem diagnostic..."
+    node src/diagnostic.js
 )
 
-# --- Step 9a: Build the PCRE2 and .NET engine helpers ---
-info "Building PCRE2 engine helper..."
-(cd urdt-node-orchestrator/engines/pcre2 && cargo build --release)
-info "Building .NET engine helper..."
-(cd urdt-node-orchestrator/engines/dotnet && dotnet build -c Release -o bin)
-info "Compiling Java engine helper..."
-javac -d urdt-node-orchestrator/engines/java/out urdt-node-orchestrator/engines/java/UrdtMatch.java
-info "Building Go engine helper..."
-(cd urdt-node-orchestrator/engines/go && go build -o urdt-go .)
-
-# --- Step 9b: Cross-flavor test suite (JavaScript, PCRE2, Python, .NET) ---
+# --- Step 9b: Tests: Rust core, cross-flavor suite, TypeScript declarations ---
 info "Running Rust engine unit tests..."
 (cd urdt-core-rs && cargo test)
 info "Running cross-flavor test suite..."
 (cd urdt-node-orchestrator && npm test)
+info "Type-checking the TypeScript declarations..."
+(cd urdt-node-orchestrator && npm run typecheck)
 
 success "Project URDT setup complete."

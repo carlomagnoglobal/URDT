@@ -214,7 +214,7 @@ silent change in meaning fails the test. Current result: about 1,650 exact, 31
 warned, 245 refused.
 
 ```js
-import { translatePattern } from './src/engines/index.js';
+import { translatePattern } from '@urdt/core';
 translatePattern('ab\\Z', 'pcre2', 'javascript');
 // { ok: true, pattern: 'ab(?=\\n?$)', flags: '', rewrites: ['\\Z written as (?=\\n?$) for javascript'], warnings: [] }
 ```
@@ -279,6 +279,34 @@ It needs Ubuntu or Debian with `sudo`. It provides: Node 20+, Rust with
 `wasm-pack` and `wasm-opt`, PCRE2 headers, .NET 8 SDK, Java 21, Go, Ruby,
 Perl and Python 3.
 
+### As an npm package
+
+`urdt-node-orchestrator` is the `@urdt/core` package. It ships the built WASM
+core, the engine helpers' sources and TypeScript declarations. It does not
+ship build outputs.
+
+```bash
+npm install @urdt/core     # or: npm pack in urdt-node-orchestrator, then install the .tgz
+npx urdt doctor            # which flavors are ready, and how to fix the rest
+npx urdt build-engines     # build the PCRE2, .NET, Java and Go helpers
+```
+
+| Flavors | What they need |
+|---|---|
+| JavaScript, Rust | nothing (Rust runs in the bundled WASM core) |
+| Python, Perl, Ruby | their runtime (Python 3, Perl 5, Ruby 3.2+) |
+| PCRE2, .NET, Java, Go | a one-time `urdt build-engines`, with their toolchain installed |
+
+`urdt doctor` checks each flavor by running a real match on it:
+
+```
+✓ python      ready      Python 3.13.18 · answered in 0.512 ms
+✗ go          not built  the engine helper has not been built
+              → run `urdt build-engines` (needs Go 1.22 or newer)
+```
+
+`npm pack` refuses to run without the built WASM core (`scripts/prepack.js`).
+
 ## Usage
 
 ### CLI
@@ -304,6 +332,8 @@ node src/cli.js -p '(?P<w>ab)(?P=w)' -t 'xababx' -F all -s python
 | `--explain` | Print a plain-language breakdown of the pattern; no `--target` needed |
 | `--verbose` | Also print the breakdown to stderr; stdout stays JSON |
 | `--timeout` | Match time budget per flavor, in milliseconds (default `200`) |
+| `doctor [--json]` | Subcommand: which flavors are ready here, and how to fix the rest |
+| `build-engines [--strict]` | Subcommand: build the PCRE2, .NET, Java and Go helpers |
 | `--request <file>` | Read a JSON request, or an array of them, from a file (`-` for stdin) |
 
 ### JSON requests
@@ -333,7 +363,7 @@ From code, use `handleRequest` / `handleRequests` in `src/request.js`.
 ### JavaScript API
 
 ```js
-import { runEngine, runAllFlavors, validatePattern, translatePattern } from './src/engines/index.js';
+import { runEngine, runAllFlavors, validatePattern, translatePattern } from '@urdt/core';
 
 const one = await runEngine('java', { pattern: '\\d+', flags: '', target: 'a1 b22' });
 const all = await runAllFlavors({ pattern: '(?<y>\\d{4})', source: 'javascript', target: 'in 2024' });
@@ -358,8 +388,9 @@ The WASM core can also be used on its own:
 ## Tests
 
 ```bash
-(cd urdt-core-rs && cargo test)          # parser, transpiler, matcher
-(cd urdt-node-orchestrator && npm test)  # cross-flavor suite, feature table, WASM size budget
+(cd urdt-core-rs && cargo test)               # parser, transpiler, matcher, explainer
+(cd urdt-node-orchestrator && npm test)       # cross-flavor suite, tables, translation, packaging
+(cd urdt-node-orchestrator && npm run typecheck)  # TypeScript declarations
 ```
 
 CI runs `setup.sh` on every pull request (`.github/workflows/ci.yml`).

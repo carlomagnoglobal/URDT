@@ -4,11 +4,28 @@
 //   node src/cli.js -p '(?<=a)b' -F all --validate
 //   node src/cli.js --request request.json     (or --request - to read stdin)
 //   node src/cli.js -p '(?<y>\d{4})' -F python --explain
+//   node src/cli.js doctor [--json]          which flavors are ready, and how to fix the rest
+//   node src/cli.js build-engines [--strict] build the PCRE2, .NET, Java and Go helpers
 import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
 import { FLAVORS } from './engines/common.js';
 import { handleRequests } from './request.js';
 import { explainPattern, renderExplanation } from './explain.js';
+import { doctor, renderDoctor } from './doctor.js';
+import { buildEngines } from './build-engines.js';
+
+// Subcommands come first; everything else is a match, validation or explanation.
+const [subcommand, ...rest] = process.argv.slice(2);
+if (subcommand === 'doctor') {
+  const entries = await doctor();
+  console.log(rest.includes('--json') ? JSON.stringify(entries, null, 2) : renderDoctor(entries));
+  process.exit(entries.every((e) => e.status === 'ready') ? 0 : 1);
+}
+if (subcommand === 'build-engines') {
+  const results = buildEngines();
+  const ok = results.every((r) => r.status === 'built') || (!rest.includes('--strict') && !results.some((r) => r.status === 'failed'));
+  process.exit(ok ? 0 : 1);
+}
 
 const program = new Command();
 program

@@ -1,0 +1,58 @@
+// Phase 6: the package is installable, ships what it needs and nothing else,
+// and can tell a user which flavors are ready.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import * as urdt from '../src/index.js';
+
+const cwd = new URL('..', import.meta.url);
+const run = (args, env = {}) => execFileSync(process.execPath, args, { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
+
+test('the public API exports everything the declarations promise', () => {
+  const expected = [
+    'FLAG_SUPPORT', 'FLAVORS', 'MATCH_TIMEOUT_MS', 'buildEngines', 'doctor', 'explainPattern', 'handleRequest',
+    'handleRequests', 'normalizeRequest', 'renderDoctor', 'renderExplanation', 'runAllFlavors', 'runEngine',
+    'stopHelpers', 'translatePattern', 'validateAllFlavors', 'validatePattern',
+  ];
+  assert.deepEqual(Object.keys(urdt).sort(), expected);
+});
+
+test('the packed tarball ships sources and the WASM core, never build outputs or tests', () => {
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const [pack] = JSON.parse(execFileSync(npm, ['pack', '--dry-run', '--json'], { cwd, encoding: 'utf8' }));
+  const files = pack.files.map((f) => f.path);
+  for (const required of [
+    'src/index.js', 'src/cli.js', 'types/index.d.ts', 'LICENSE', 'README.md',
+    'native/urdt-wasm/urdt_core_rs.js', 'native/urdt-wasm/urdt_core_rs_bg.wasm', 'native/urdt-wasm/package.json',
+    'engines/python/urdt_match.py', 'engines/pcre2/src/main.rs', 'engines/java/UrdtMatch.java',
+  ]) {
+    assert.ok(files.includes(required), `missing from package: ${required}`);
+  }
+  const unwanted = files.filter((f) => /(^tests\/|\/target\/|\/bin\/|\/obj\/|\/out\/|urdt-go$|node_modules|\.test\.ts$)/.test(f));
+  assert.deepEqual(unwanted, []);
+});
+
+test('doctor reports every flavor ready on a fully set-up machine', async () => {
+  const entries = await urdt.doctor();
+  assert.deepEqual(entries.map((e) => e.flavor), [...urdt.FLAVORS]);
+  for (const e of entries) assert.equal(e.status, 'ready', `${e.flavor}: ${e.detail}`);
+  assert.match(urdt.renderDoctor(entries), /9 of 9 flavors ready/);
+});
+
+test('doctor names a missing runtime and how to fix it', () => {
+  let out;
+  try {
+    out = run(['src/cli.js', 'doctor', '--json'], { URDT_PYTHON: '/nonexistent/python3' });
+    assert.fail('doctor should exit non-zero when a flavor is not ready');
+  } catch (err) {
+    out = err.stdout;
+  }
+  const python = JSON.parse(out).find((e) => e.flavor === 'python');
+  assert.equal(python.status, 'missing');
+  assert.equal(python.fix, 'install Python 3');
+});
+
+test('build-engines rebuilds the compiled helpers and reports each one', () => {
+  const results = urdt.buildEngines({ only: ['go'], log: () => {} });
+  assert.deepEqual(results.map((r) => [r.flavor, r.status]), [['go', 'built']]);
+});
