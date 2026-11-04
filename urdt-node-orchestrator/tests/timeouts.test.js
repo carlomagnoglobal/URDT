@@ -15,7 +15,9 @@ const CEILING_MS = 450;
 
 // How each engine stops a runaway match.
 const STOPPED_BY = {
-  pcre2: 'its own match limit',
+  // PCRE2's limit counts steps, not time: on a fast machine it fires first
+  // (about 185 ms here); on a slower one the watchdog does. Both are correct stops.
+  pcre2: 'its own match limit or the watchdog',
   perl: 'the watchdog',
   python: 'the watchdog',
   '.NET': 'its native timeout',
@@ -34,7 +36,7 @@ for (const [flavor, mechanism] of Object.entries(STOPPED_BY)) {
     assert.equal(r.isValid, false, `${flavor} finished instead of being stopped`);
     assert.ok(wallMs < CEILING_MS, `${flavor} took ${Math.round(wallMs)}ms`);
     if (flavor === 'pcre2') {
-      assert.match(r.error.message, /match limit/);
+      assert.ok(r.timedOut || /match limit/.test(r.error.message), `pcre2 stopped for another reason: ${r.error.message}`);
     } else {
       assert.equal(r.timedOut, true);
       assert.match(r.error.message, /exceeded 200ms/);

@@ -54,13 +54,14 @@ CLI / API  ──►  Node.js orchestrator (urdt-node-orchestrator)
 
 Every backtracking engine is stopped once a match exceeds its budget, 200 ms by
 default (`--timeout <ms>`, or `timeoutMs` in the API). A stopped match returns
-`isValid: false` and `timedOut: true`. PCRE2 reports its own `match limit
-exceeded` error instead, which usually comes first.
+`isValid: false` and `timedOut: true`. PCRE2 may instead report its own
+`match limit exceeded` error. Its limit counts steps, not time, so whether it
+fires before the watchdog depends on how fast the machine is.
 
 | Flavor | Stopped by | Process after a stop |
 |---|---|---|
 | `javascript` | worker thread terminated | new worker per call |
-| `pcre2` | PCRE2's built-in match limit | keeps running |
+| `pcre2` | PCRE2's built-in match limit, or the watchdog on slower machines | keeps running (restarted if the watchdog fired) |
 | `.NET` | `matchTimeout` | keeps running |
 | `java` | input wrapper that checks the deadline | keeps running |
 | `ruby` | `Regexp` `timeout:` | keeps running |
