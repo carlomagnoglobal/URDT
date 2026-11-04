@@ -2,36 +2,99 @@
 // urdt: test or validate a pattern on one flavor, or on all of them at once.
 //   node src/cli.js -p '(?<y>\d{4})' -t 'in 2024' -F all -s javascript
 //   node src/cli.js -p '(?<=a)b' -F all --validate
+//   node src/cli.js --request request.json     (or --request - to read stdin)
+//   node src/cli.js -p '(?<y>\d{4})' -F python --explain
+//   node src/cli.js doctor [--json]          which flavors are ready, and how to fix the rest
+//   node src/cli.js build-engines [--strict] build the PCRE2, .NET, Java and Go helpers
+import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
 import { FLAVORS } from './engines/common.js';
-import { runEngine, runAllFlavors, validatePattern, validateAllFlavors } from './engines/index.js';
+import { handleRequests } from './request.js';
+import { explainPattern, renderExplanation } from './explain.js';
+import { doctor, renderDoctor } from './doctor.js';
+import { buildEngines } from './build-engines.js';
+
+// Subcommands come first; everything else is a match, validation or explanation.
+const [subcommand, ...rest] = process.argv.slice(2);
+if (subcommand === 'doctor') {
+  const entries = await doctor();
+  console.log(rest.includes('--json') ? JSON.stringify(entries, null, 2) : renderDoctor(entries));
+  process.exit(entries.every((e) => e.status === 'ready') ? 0 : 1);
+}
+if (subcommand === 'build-engines') {
+  const results = buildEngines();
+  const ok = results.every((r) => r.status === 'built') || (!rest.includes('--strict') && !results.some((r) => r.status === 'failed'));
+  process.exit(ok ? 0 : 1);
+}
 
 const program = new Command();
 program
   .name('urdt')
   .description('Universal Regex Designer & Tester')
-  .requiredOption('-p, --pattern <pattern>', 'regular expression to test')
+  .option('-p, --pattern <pattern>', 'regular expression to test (required unless --request)')
   .option('-t, --target <text>', 'text to match against (required unless --validate)')
   .option('-f, --flags <flags>', 'flags: i, m, s, x (subset supported per flavor)', '')
   .option('-F, --flavor <flavor>', `${FLAVORS.join(' | ')} | all`, 'javascript')
   .option('-s, --source <flavor>', 'flavor the pattern is written in (used with --flavor all)', 'javascript')
-  .option('--validate', 'check the pattern without matching: validity, AST, features and warnings');
+  .option('--validate', 'check the pattern without matching: validity, AST, features and warnings')
+  .option('--explain', 'print a plain-language breakdown of the pattern, with notes on other flavors')
+  .option('--verbose', 'also print the breakdown to stderr; stdout stays JSON')
+  .option('--timeout <ms>', 'match time budget per flavor, in milliseconds', (v) => Number(v), 200)
+  .option('--request <file>', 'read a JSON request, or an array of them, from a file ("-" for stdin)');
 
 program.parse();
 const opts = program.opts();
 
-if (!opts.validate && opts.target === undefined) {
-  program.error("error: required option '-t, --target <text>' not specified (or pass --validate)");
-}
-
-const all = opts.flavor === 'all';
-const { pattern, flags, source, target } = opts;
-let output;
-if (opts.validate) {
-  output = all ? await validateAllFlavors({ pattern, source, flags }) : await validatePattern(opts.flavor, { pattern, flags });
+let input;
+if (opts.request !== undefined) {
+  let text;
+  try {
+    text = readFileSync(opts.request === '-' ? 0 : opts.request, 'utf8');
+  } catch (err) {
+    program.error(`error: could not read request: ${err.message}`);
+  }
+  try {
+    input = JSON.parse(text);
+  } catch (err) {
+    program.error(`error: request is not valid JSON: ${err.message}`);
+  }
 } else {
-  output = all ? await runAllFlavors({ pattern, source, flags, target }) : await runEngine(opts.flavor, { pattern, flags, target });
+  if (opts.pattern === undefined) {
+    program.error("error: required option '-p, --pattern <pattern>' not specified (or pass --request)");
+  }
+  if (!Number.isInteger(opts.timeout) || opts.timeout <= 0) {
+    program.error('error: --timeout must be a positive whole number of milliseconds');
+  }
+  if (opts.explain) {
+    const explanation = explainPattern(opts.pattern, opts.flavor === 'all' ? opts.source : opts.flavor, opts.flags);
+    console.log(renderExplanation(explanation));
+    process.exit(explanation.ok ? 0 : 1);
+  }
+  if (!opts.validate && opts.target === undefined) {
+    program.error("error: required option '-t, --target <text>' not specified (or pass --validate or --explain)");
+  }
+  input = {
+    mode: opts.validate ? 'validate' : 'match',
+    pattern: opts.pattern,
+    targetText: opts.target,
+    flags: opts.flags,
+    flavor: opts.flavor,
+    source: opts.source,
+    timeoutMs: opts.timeout,
+  };
 }
 
+if (opts.verbose) {
+  for (const request of Array.isArray(input) ? input : [input]) {
+    if (request && typeof request.pattern === 'string') {
+      const flavor = request.flavor === 'all' ? (request.source ?? 'javascript') : (request.flavor ?? 'javascript');
+      console.error(`${renderExplanation(explainPattern(request.pattern, flavor, request.flags ?? ''))}\n`);
+    }
+  }
+}
+
+const output = await handleRequests(input);
 console.log(JSON.stringify(output, null, 2));
-process.exitCode = output.isValid === false || output.results?.some((r) => r.isValid === false && !r.skipped) ? 1 : 0;
+
+const failed = (r) => r.isValid === false || r.results?.some((x) => x.isValid === false && !x.skipped);
+process.exitCode = (Array.isArray(output) ? output.some(failed) : failed(output)) ? 1 : 0;

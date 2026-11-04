@@ -153,6 +153,7 @@ name = "urdt-core-rs"
 version = "1.0.0"
 dependencies = [
  "regex",
+ "regex-syntax",
  "serde",
  "serde_json",
  "wasm-bindgen",

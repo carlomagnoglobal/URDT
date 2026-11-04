@@ -21,8 +21,14 @@ export const FLAG_SUPPORT = Object.freeze({
 });
 
 export const MAX_MATCHES = 10_000;
-export const JS_TIMEOUT_MS = 200;        // spec: regex execution budget
-export const PROCESS_TIMEOUT_MS = 5_000; // includes helper process startup
+// Spec: every match gets a 200ms execution budget, on every engine.
+export const MATCH_TIMEOUT_MS = 200;
+// Helper processes are started once and reused, so startup is budgeted
+// separately and never counts against MATCH_TIMEOUT_MS.
+export const STARTUP_TIMEOUT_MS = 15_000;
+// Engines with their own limit (.NET, Java, Ruby, PCRE2) stop at the deadline
+// and keep running. The watchdog kills any helper still busy this long after it.
+export const WATCHDOG_GRACE_MS = 50;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const ENGINE_DIR = path.join(ROOT, 'engines');
@@ -44,11 +50,23 @@ export function unifiedResult(flavor, body, executionTimeMs) {
     metrics: { executionTimeMs: round(executionTimeMs) },
     matches: body.matches ?? [],
     truncated: Boolean(body.truncated),
+    timedOut: Boolean(body.timedOut),
   };
 }
 
+// Errors that are not about a place in the pattern (bad flags, timeouts,
+// helper failures) carry index 0 with indexSource "none".
 export function failure(flavor, message, index = 0, executionTimeMs = 0) {
-  return unifiedResult(flavor, { isValid: false, error: { message, index }, matches: [] }, executionTimeMs);
+  return unifiedResult(flavor, { isValid: false, error: { message, index, indexSource: 'none' }, matches: [] }, executionTimeMs);
+}
+
+export function timeoutFailure(flavor, timeoutMs, executionTimeMs) {
+  return unifiedResult(flavor, {
+    isValid: false,
+    error: { message: `execution exceeded ${timeoutMs}ms (possible catastrophic backtracking)`, index: 0, indexSource: 'none' },
+    matches: [],
+    timedOut: true,
+  }, executionTimeMs);
 }
 
 function round(ms) {

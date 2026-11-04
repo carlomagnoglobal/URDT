@@ -1,17 +1,75 @@
 {
   "name": "@urdt/core",
   "version": "1.0.0",
+  "description": "Universal Regex Designer & Tester: run, validate, translate and explain regular expressions on nine real engines",
+  "keywords": [
+    "regex",
+    "regular-expression",
+    "pcre2",
+    "perl",
+    "python",
+    "dotnet",
+    "java",
+    "ruby",
+    "go",
+    "rust",
+    "translator",
+    "tester"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/carlomagnoglobal/URDT.git",
+    "directory": "urdt-node-orchestrator"
+  },
   "type": "module",
-  "main": "src/index.js",
+  "main": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "urdt": "src/cli.js"
+  },
+  "files": [
+    "src/",
+    "types/index.d.ts",
+    "native/urdt-wasm/package.json",
+    "native/urdt-wasm/urdt_core_rs.js",
+    "native/urdt-wasm/urdt_core_rs.d.ts",
+    "native/urdt-wasm/urdt_core_rs_bg.wasm",
+    "native/urdt-wasm/urdt_core_rs_bg.wasm.d.ts",
+    "engines/python/urdt_match.py",
+    "engines/perl/urdt_match.pl",
+    "engines/ruby/urdt_match.rb",
+    "engines/go/go.mod",
+    "engines/go/main.go",
+    "engines/java/UrdtMatch.java",
+    "engines/dotnet/Program.cs",
+    "engines/dotnet/urdt-dotnet.csproj",
+    "engines/pcre2/Cargo.toml",
+    "engines/pcre2/Cargo.lock",
+    "engines/pcre2/src/main.rs"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "typecheck": "tsc -p types",
+    "build-engines": "node src/cli.js build-engines",
+    "doctor": "node src/cli.js doctor",
+    "prepack": "node scripts/prepack.js"
+  },
   "dependencies": {
     "commander": "^11.1.0",
     "picocolors": "^1.0.0"
   },
-  "description": "URDT Node.js orchestrator: runs patterns on JavaScript, PCRE2, Python and .NET engines",
-  "bin": {
-    "urdt": "src/cli.js"
-  },
-  "scripts": {
-    "test": "node --test tests/*.test.js"
+  "devDependencies": {
+    "typescript": "^5.6.0"
   }
 }

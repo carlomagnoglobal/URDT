@@ -12,7 +12,7 @@ node urdt-node-orchestrator/src/cli.js -p '(?<y>\d{4})-(?<m>\d{2})' -t 'Released
 
 | Flavor | Engine | Runs as | Flags | Notes |
 |---|---|---|---|---|
-| `javascript` | V8 `RegExp` | worker thread | `i m s` | No extended mode. Stopped after 200 ms |
+| `javascript` | V8 `RegExp` | worker thread | `i m s` | No extended mode |
 | `pcre2` | libpcre2 (UTF + Unicode properties) | Rust helper | `i m s x` | |
 | `perl` | Perl 5 | Perl helper | `i m s x` | Supports `\K` |
 | `python` | `re` | Python helper | `i m s x` | Named groups are `(?P<name>…)` |
@@ -36,18 +36,42 @@ CLI / API  ──►  Node.js orchestrator (urdt-node-orchestrator)
                    │
                    ├─ urdt-core-rs (Rust → WASM): AST parser, transpiler, rust engine
                    │
-                   └─ engine helpers (engines/*): one JSON request on stdin,
-                      one JSON reply on stdout, killed at the deadline
+                   └─ engine helpers (engines/*): persistent processes, one JSON
+                      line per request and per reply, killed if they overrun
 ```
 
 - **Write once, run everywhere.** With `--flavor all`, the pattern is
-  translated from its `--source` flavor into each other flavor. For example,
-  Python `(?P<name>…)` becomes `(?<name>…)`. A flavor that cannot express the
+  translated from its `--source` flavor into each other flavor, keeping its
+  meaning (see [Translation](#translation)). A flavor that cannot express the
   pattern is reported as `skipped`, with the reason. URDT does not guess.
 - **Consensus.** Multi-flavor runs report whether the flavors agree on
   validity and on matches.
-- **Safety.** Results are capped at 10,000 matches (flagged `truncated`). The
-  Rust core never panics on user input, and limits compiled patterns to 10 MB.
+- **Safety.** Every match has a 200 ms budget (see below). Results are capped
+  at 10,000 matches (flagged `truncated`). The Rust core never panics on user
+  input, and limits compiled patterns to 10 MB.
+
+## Time limits
+
+Every backtracking engine is stopped once a match exceeds its budget, 200 ms by
+default (`--timeout <ms>`, or `timeoutMs` in the API). A stopped match returns
+`isValid: false` and `timedOut: true`. PCRE2 reports its own `match limit
+exceeded` error instead, which usually comes first.
+
+| Flavor | Stopped by | Process after a stop |
+|---|---|---|
+| `javascript` | worker thread terminated | new worker per call |
+| `pcre2` | PCRE2's built-in match limit | keeps running |
+| `.NET` | `matchTimeout` | keeps running |
+| `java` | input wrapper that checks the deadline | keeps running |
+| `ruby` | `Regexp` `timeout:` | keeps running |
+| `perl`, `python` | watchdog kill (their engines can't be interrupted) | restarted on the next call |
+| `go`, `rust` | not needed: linear time | — |
+
+Helpers start once and are reused. Startup has its own budget and never counts
+against the match budget. A warm helper typically answers in a few
+milliseconds. On `(a+)+\1$` against 30 `a`s, every backtracking engine
+stopped within about 185–250 ms in testing. The watchdog allows 50 ms past the
+budget before it kills a helper.
 
 ## Result shape
 
@@ -58,12 +82,37 @@ CLI / API  ──►  Node.js orchestrator (urdt-node-orchestrator)
   "error": null,
   "metrics": { "executionTimeMs": 31.2 },
   "matches": [{ "value": "2024-05", "index": 9, "groups": { "y": "2024", "m": "05" } }],
-  "truncated": false
+  "truncated": false,
+  "timedOut": false
 }
 ```
 
-Invalid patterns return `isValid: false` and `error: { message, index }`.
-Groups that did not take part in a match are `null`.
+This is the spec's `URDTResponse`, and `tests/schema.test.js` checks every
+flavor's output against it. URDT adds three things:
+
+- **`truncated`:** results stopped at the 10,000-match cap.
+- **`timedOut`:** the match was stopped at its time budget.
+- **`error.indexSource`:** where the error position came from (below).
+
+Groups that did not take part in a match are `null`, because JSON has no
+`undefined`. `metrics.stepsTaken` is optional in the spec, and none of the
+nine engines exposes a step count, so it is omitted.
+
+### Error positions
+
+An invalid pattern returns `isValid: false` and
+`error: { message, index, indexSource }`. `index` is a UTF-16 offset into the
+pattern. `indexSource` says where it came from:
+
+| `indexSource` | Meaning | Flavors |
+|---|---|---|
+| `engine` | The flavor's own engine reported it. PCRE2's byte offsets and Python's code-point offsets are converted to UTF-16, and Perl's is read from its `<-- HERE` marker | `pcre2`, `perl`, `python`, `.NET`, `java`, `rust` |
+| `core` | The engine gives no position, so URDT's universal parser supplies one | `javascript`, `ruby`, `go` |
+| `none` | Not a place in the pattern (a timeout, an unsupported flag, a helper failure); `index` is 0 | any |
+
+Engines disagree about *where* an error is. For `ab(cd`, Python and Rust
+point at the unclosed `(` (2), while PCRE2, .NET and Java point at the end
+(5). URDT reports each engine's own answer.
 
 ## Validation and feature support
 
@@ -118,6 +167,94 @@ Measured on Node 22, PCRE2 10.42, Perl 5.38, Python 3.13, .NET 8, Java 21,
 Ruby 3.3, Go 1.24 and Rust `regex` 1.x. Other versions can differ: for
 example, Python 3.14 adds `\z`.
 
+## Translation
+
+The translator parses the pattern with the universal parser, then writes it
+out again in the target flavor's syntax, so that it keeps its **meaning**, not
+just its spelling. Each construct ends up one of three ways:
+
+- **Exact:** the translation matches the same text. If the text had to change,
+  the change is listed in `rewrites`.
+- **Warned:** no exact equivalent exists. For example, `\w` covers Unicode in
+  PCRE2 but only ASCII in JavaScript. The translation keeps the construct and
+  explains the difference in `warnings`.
+- **Refused:** the target has nothing equivalent, such as lookbehind in Go. The
+  flavor is reported as `skipped` (or `notExpressibleIn` when validating),
+  with the reason.
+
+Some of the rewrites it makes:
+
+| Source → target | Becomes | Why |
+|---|---|---|
+| `a++b` (PCRE2) → .NET | `(?>a+)b` | .NET has atomic groups but no possessive quantifiers |
+| `ab\Z` (PCRE2) → JavaScript | `ab(?=\n?$)` | JavaScript has no `\Z`; its `$` means the true end |
+| `ab$` (PCRE2) → Go | refused | Go's `$` cannot allow a final newline, and Go has no lookahead |
+| `^b` (Ruby) → PCRE2 | `(?m:^)b` | Ruby's `^` is always line-based |
+| `(?s)a.b` (PCRE2) → Ruby | `(?m)a.b` | Ruby spells "dot matches newline" as `m` |
+| `a.b` (Python) → JavaScript | `a[^\n]b` | JavaScript's `.` also excludes `\r`, U+2028 and U+2029 |
+| `\d` (JavaScript) → Python | `[0-9]` | Python's `\d` also matches other scripts' digits |
+| `\d` (Python) → Java | `\p{Nd}` | Java's `\d` is ASCII-only |
+| `[[:alpha:]]` (PCRE2) → Java | `[\p{L}]` | Java has no POSIX brackets |
+| `(?<n>a)(b)\2` (PCRE2) → .NET | `(?<n>a)(b)\1` | .NET numbers unnamed groups before named ones |
+| `a(?#note)b` (PCRE2) → JavaScript | `ab` | JavaScript has no comment groups |
+
+Runtime flags are translated too. Ruby is run without `m`, because its anchors
+are always line-based. JavaScript and Go are run without `x`, because they have
+no such flag and the rewritten pattern doesn't need it.
+
+These rules come from a second measured table, `semantics_table()`. It records
+what `$`, `^`, `.`, `\d`, `\w`, `\s` and POSIX classes mean in each flavor,
+and how each flavor numbers groups. `tests/semantics.test.js` re-measures it on
+every run.
+
+`tests/translation.test.js` translates 31 constructs between every pair of
+flavors, about 1,900 pairs, and runs both engines on each. A translation must
+match exactly what the source matched, or carry a warning, or be refused. A
+silent change in meaning fails the test. Current result: about 1,650 exact, 31
+warned, 245 refused.
+
+```js
+import { translatePattern } from '@urdt/core';
+translatePattern('ab\\Z', 'pcre2', 'javascript');
+// { ok: true, pattern: 'ab(?=\\n?$)', flags: '', rewrites: ['\\Z written as (?=\\n?$) for javascript'], warnings: [] }
+```
+
+## Explanations
+
+`--explain` prints a plain-language breakdown of a pattern, part by part, as
+the chosen flavor reads it. Notes (`↳`) say where other flavors differ, and
+come from the same measured tables the translator uses. `--verbose` prints the
+same breakdown to stderr while a match or validation runs, so stdout stays
+JSON.
+
+```
+$ node src/cli.js -p '(?<=\$)\d+(?:\.\d\d)?' -F pcre2 --explain
+(?<=\$)\d+(?:\.\d\d)?   [pcre2]
+├─ (?<=\$)         preceded by (lookbehind, not part of the match):
+│                  ↳ lookbehind (?<=…): not supported in go, rust
+│  └─ \$           the character "$"
+├─ \d+             a digit (any script), one or more times
+│                  ↳ \d: ASCII 0-9 only in javascript, java, ruby, go; any Unicode decimal digit in pcre2, perl, python, .NET, rust
+└─ (?:\.\d\d)?     optionally:
+   └─ (?:\.\d\d)   a group (not captured)
+      ├─ \.        the character "."
+      ├─ \d        a digit (any script)
+      └─ \d        a digit (any script)
+```
+
+Descriptions follow the chosen flavor. `a$` is "the very end of the text" in
+Go but "the end of the text, or just before a final newline" in Java, and
+`\d` is "a digit (0-9)" in JavaScript but "a digit (any script)" in Python.
+Group numbers follow the flavor too: .NET counts unnamed groups first, and in
+Ruby a plain group in a pattern with named groups is described as not
+capturing. Each distinct note is shown once.
+
+As data, an explanation is `{ ok, pattern, flavor, flags, parts }`. Each part
+has `text`, `span` (UTF-16), `description`, `notes` and `children`. Send
+`"mode": "explain"` in a JSON request to get it, plus the rendered `text`.
+`tests/explain.test.js` checks ten reviewed golden explanations
+(`tests/golden/explain/`).
+
 ### AST
 
 The AST follows the spec's `RegexToken` shape (`"type"` plus `"value"`) and
@@ -142,6 +279,34 @@ It needs Ubuntu or Debian with `sudo`. It provides: Node 20+, Rust with
 `wasm-pack` and `wasm-opt`, PCRE2 headers, .NET 8 SDK, Java 21, Go, Ruby,
 Perl and Python 3.
 
+### As an npm package
+
+`urdt-node-orchestrator` is the `@urdt/core` package. It ships the built WASM
+core, the engine helpers' sources and TypeScript declarations. It does not
+ship build outputs.
+
+```bash
+npm install @urdt/core     # or: npm pack in urdt-node-orchestrator, then install the .tgz
+npx urdt doctor            # which flavors are ready, and how to fix the rest
+npx urdt build-engines     # build the PCRE2, .NET, Java and Go helpers
+```
+
+| Flavors | What they need |
+|---|---|
+| JavaScript, Rust | nothing (Rust runs in the bundled WASM core) |
+| Python, Perl, Ruby | their runtime (Python 3, Perl 5, Ruby 3.2+) |
+| PCRE2, .NET, Java, Go | a one-time `urdt build-engines`, with their toolchain installed |
+
+`urdt doctor` checks each flavor by running a real match on it:
+
+```
+✓ python      ready      Python 3.13.18 · answered in 0.512 ms
+✗ go          not built  the engine helper has not been built
+              → run `urdt build-engines` (needs Go 1.22 or newer)
+```
+
+`npm pack` refuses to run without the built WASM core (`scripts/prepack.js`).
+
 ## Usage
 
 ### CLI
@@ -159,16 +324,46 @@ node src/cli.js -p '(?P<w>ab)(?P=w)' -t 'xababx' -F all -s python
 | Option | Meaning |
 |---|---|
 | `-p, --pattern` | Pattern to test (required) |
-| `-t, --target` | Text to match (required) |
+| `-t, --target` | Text to match (required unless `--validate`) |
 | `-f, --flags` | Flags, for example `im` |
 | `-F, --flavor` | A flavor name, or `all` (default `javascript`) |
 | `-s, --source` | Flavor the pattern is written in, used with `all` (default `javascript`) |
 | `--validate` | Check the pattern without matching; `--target` is then not needed |
+| `--explain` | Print a plain-language breakdown of the pattern; no `--target` needed |
+| `--verbose` | Also print the breakdown to stderr; stdout stays JSON |
+| `--timeout` | Match time budget per flavor, in milliseconds (default `200`) |
+| `doctor [--json]` | Subcommand: which flavors are ready here, and how to fix the rest |
+| `build-engines [--strict]` | Subcommand: build the PCRE2, .NET, Java and Go helpers |
+| `--request <file>` | Read a JSON request, or an array of them, from a file (`-` for stdin) |
+
+### JSON requests
+
+The orchestrator also takes the spec's `URDTRequest` as JSON. `targetText` is
+the spec's name; `target` works too. Everything except `pattern` is optional:
+
+```bash
+echo '{ "pattern": "(?P<y>\\d{4})", "targetText": "in 2024", "flavor": "python" }' \
+  | node src/cli.js --request -
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `pattern` | required | The regular expression |
+| `targetText` (or `target`) | required when `mode` is `match` | Text to match |
+| `flags` | `""` | `i`, `m`, `s`, `x` |
+| `flavor` | `javascript` | A flavor name, or `all` |
+| `source` | `javascript` | The pattern's own flavor, used with `all` |
+| `mode` | `match` | `match`, `validate` or `explain` |
+| `timeoutMs` | `200` | Match time budget |
+
+An array of requests returns an array of results, in order. A malformed
+request returns `isValid: false`, with an error starting `invalid request:`.
+From code, use `handleRequest` / `handleRequests` in `src/request.js`.
 
 ### JavaScript API
 
 ```js
-import { runEngine, runAllFlavors, validatePattern } from './src/engines/index.js';
+import { runEngine, runAllFlavors, validatePattern, translatePattern } from '@urdt/core';
 
 const one = await runEngine('java', { pattern: '\\d+', flags: '', target: 'a1 b22' });
 const all = await runAllFlavors({ pattern: '(?<y>\\d{4})', source: 'javascript', target: 'in 2024' });
@@ -183,13 +378,19 @@ The WASM core can also be used on its own:
 - `analyze_pattern(pattern, flavor, flags)`: AST, features and warnings.
   `compile_and_validate(pattern, flavor)` is the same check with no flags.
 - `feature_support()`: the support table above.
-- `transpile_pattern(pattern, from, to)`: translates a pattern between flavors.
+- `transpile_pattern(pattern, from, to, flags)`: translates a pattern between
+  flavors. Returns the pattern, the flags to run it with, `rewrites` and
+  `warnings`.
+- `semantics_table()`: what shared syntax means in each flavor.
+- `explain_pattern(pattern, flavor, flags)`: the breakdown above, as data.
+  `src/explain.js` has `explainPattern` and `renderExplanation`.
 
 ## Tests
 
 ```bash
-(cd urdt-core-rs && cargo test)          # parser, transpiler, matcher
-(cd urdt-node-orchestrator && npm test)  # cross-flavor suite, feature table, WASM size budget
+(cd urdt-core-rs && cargo test)               # parser, transpiler, matcher, explainer
+(cd urdt-node-orchestrator && npm test)       # cross-flavor suite, tables, translation, packaging
+(cd urdt-node-orchestrator && npm run typecheck)  # TypeScript declarations
 ```
 
 CI runs `setup.sh` on every pull request (`.github/workflows/ci.yml`).
@@ -200,13 +401,23 @@ CI runs `setup.sh` on every pull request (`.github/workflows/ci.yml`).
   are treated as applying to the rest of the pattern, not only the enclosing
   group. Rules that depend on group numbers (for example, a backreference to a
   group that does not exist) are left to each engine.
-- **The translator handles a subset of syntax.** It covers named groups,
-  named backreferences, and the constructs JavaScript cannot express. Other
-  differences run as written and show up as disagreements.
-- **The 200 ms limit applies to JavaScript only.** Helper flavors have a 5 s
-  budget that includes process startup.
-- **Error positions are approximate for some flavors.** `error.index` is 0
-  for JavaScript, Perl, Ruby, Go and Rust.
+- **Some escapes are not translated.** Flavor-specific escapes such as `\h`,
+  `\v` and `\R` pass through as written. Ruby reads `\h` as a hex digit, not
+  horizontal space. `\b` follows each flavor's own idea of a word character.
+- **Some constructs are refused rather than rewritten.** These are:
+  conditionals on an assertion, relative backreferences (`\g{-1}`), and
+  recursion outside PCRE2 and Perl.
+- **CRLF line ends under `m`.** JavaScript and Java treat a bare `\r` as a
+  line end in multiline mode; other flavors do not. This is not translated.
+- **A Perl or Python timeout costs a restart.** Their engines can't be
+  interrupted, so the watchdog kills the helper and the next call starts a
+  fresh one, which takes about 30 ms.
+- **Rust has no time limit.** It runs in-process and in linear time, so only
+  the input size bounds it.
+- **Some error positions come from URDT, not the engine.** JavaScript, Ruby
+  and Go report no position, so URDT's parser supplies one
+  (`indexSource: "core"`). It can point somewhere other than where that engine
+  would.
 
 The design specs are in the repository root: `specification document outlines.md`
 (orchestrator) and `specification document serves md` (Rust engine).

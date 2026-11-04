@@ -1,10 +1,15 @@
-// Go (RE2, package regexp) engine for URDT.
-// Reads one JSON request on stdin, writes one JSON reply on stdout.
-// Protocol: {"pattern","flags","target"} -> {"isValid","error","matches","truncated"}
+// Go (RE2, package regexp) engine for URDT, run as a persistent helper.
+//
+// Protocol: writes {"ready":true} once started, then reads one JSON request per
+// line on stdin and writes one JSON reply per line on stdout:
+//   {"pattern","flags","target","timeoutMs"} -> {"isValid","error","matches","truncated"}
 // RE2 is linear-time: no backreferences, no lookarounds, no extended (x) mode.
+// It cannot backtrack catastrophically; the orchestrator's watchdog still
+// bounds it like every other helper.
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"io"
 	"os"
@@ -21,9 +26,10 @@ type request struct {
 	Target  string `json:"target"`
 }
 
+// Index is always null: Go's regexp reports no error position.
 type errorBody struct {
 	Message string `json:"message"`
-	Index   int    `json:"index"`
+	Index   *int   `json:"index"`
 }
 
 type match struct {
@@ -33,28 +39,17 @@ type match struct {
 }
 
 type reply struct {
-	IsValid   bool        `json:"isValid"`
-	Error     *errorBody  `json:"error"`
-	Matches   []match     `json:"matches"`
-	Truncated bool        `json:"truncated"`
+	IsValid   bool       `json:"isValid"`
+	Error     *errorBody `json:"error"`
+	Matches   []match    `json:"matches"`
+	Truncated bool       `json:"truncated"`
 }
 
-func emit(r reply) {
-	out, _ := json.Marshal(r)
-	os.Stdout.Write(out)
+func invalid(message string) reply {
+	return reply{Error: &errorBody{Message: message}, Matches: []match{}}
 }
 
-func main() {
-	raw, err := io.ReadAll(os.Stdin)
-	var req request
-	if err == nil {
-		err = json.Unmarshal(raw, &req)
-	}
-	if err != nil {
-		emit(reply{Error: &errorBody{Message: err.Error()}, Matches: []match{}})
-		return
-	}
-
+func handle(req request) reply {
 	// Only i, m, s survive into the inline flag group; the pattern is never edited.
 	var flags strings.Builder
 	for _, f := range req.Flags {
@@ -69,8 +64,7 @@ func main() {
 
 	re, err := regexp.Compile(source)
 	if err != nil {
-		emit(reply{Error: &errorBody{Message: err.Error()}, Matches: []match{}})
-		return
+		return invalid(err.Error())
 	}
 
 	locs := re.FindAllStringSubmatchIndex(req.Target, maxMatches+1)
@@ -98,6 +92,36 @@ func main() {
 		}
 		matches = append(matches, match{Value: req.Target[loc[0]:loc[1]], Index: index, Groups: groups})
 	}
+	return reply{IsValid: true, Matches: matches, Truncated: truncated}
+}
 
-	emit(reply{IsValid: true, Matches: matches, Truncated: truncated})
+func main() {
+	in := bufio.NewReader(os.Stdin)
+	out := bufio.NewWriter(os.Stdout)
+	write := func(v any) {
+		data, _ := json.Marshal(v)
+		out.Write(data)
+		out.WriteByte('\n')
+		out.Flush()
+	}
+
+	write(map[string]bool{"ready": true})
+	for {
+		// ReadString has no line-length limit, unlike bufio.Scanner.
+		line, err := in.ReadString('\n')
+		if strings.TrimSpace(line) != "" {
+			var req request
+			if jsonErr := json.Unmarshal([]byte(line), &req); jsonErr != nil {
+				write(invalid("helper error: " + jsonErr.Error()))
+			} else {
+				write(handle(req))
+			}
+		}
+		if err == io.EOF {
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
 }

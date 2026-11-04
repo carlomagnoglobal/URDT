@@ -1,7 +1,18 @@
-//! Cross-flavor transpiler: rewrites syntax that differs between engines.
+//! Cross-flavor transpiler, built on the universal parser.
 //!
-//! Only rewrites with a well-defined meaning are performed. Anything that
-//! cannot be expressed in the target flavor returns `Err` instead of guessing.
+//! The source pattern is parsed into the universal AST, then re-emitted in the
+//! target flavor's syntax so that it keeps its *meaning*, using the measured
+//! feature table (features.rs) and semantics table (semantics.rs). For each
+//! construct there are three outcomes:
+//! - an exact translation, recorded in `rewrites` when the text had to change;
+//! - a translation that cannot be exact (e.g. `\w` covers Unicode in one flavor
+//!   and only ASCII in the other), kept with an explanation in `warnings`;
+//! - a refusal (`Err`) when the target has no equivalent at all. URDT never
+//!   silently changes what a pattern matches.
+
+use crate::features::{support, Feature, Support};
+use crate::semantics::{semantics, Semantics, Space};
+use crate::syntax::{self, Node, Token};
 
 /// Flavors the engine knows about.
 pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET", "java", "ruby", "go", "rust"];
@@ -14,166 +25,859 @@ pub fn check_flavor(flavor: &str) -> Result<(), String> {
     }
 }
 
-/// Rewrite `pattern` from one flavor's syntax to another's.
-///
-/// Handled today:
-/// - Named groups: Python `(?P<name>…)` <-> `(?<name>…)` (JS, PCRE2, .NET).
-/// - Named backreferences: Python `(?P=name)` <-> `\k<name>`.
-/// - Unsupported in JavaScript: conditional groups `(?(…)…)` and atomic groups `(?>…)`.
-pub fn transpile_pattern(pattern: &str, from: &str, to: &str) -> Result<String, String> {
+#[derive(Debug, Default, PartialEq)]
+pub struct Translation {
+    pub pattern: String,
+    /// Runtime flags to run the translated pattern with.
+    pub flags: String,
+    /// Exact rewrites that changed the text, in plain words.
+    pub rewrites: Vec<String>,
+    /// Places where the translation cannot match exactly the same text.
+    pub warnings: Vec<String>,
+}
+
+/// Translate `pattern`, written for `from`, into `to`. `flags` are the runtime
+/// flags (i, m, s, x) that both flavors will be run with.
+pub fn translate(pattern: &str, from: &str, to: &str, flags: &str) -> Result<Translation, String> {
     check_flavor(from)?;
     check_flavor(to)?;
     if from == to {
-        return Ok(pattern.to_string());
+        return Ok(Translation { pattern: pattern.to_string(), flags: flags.to_string(), ..Translation::default() });
+    }
+    let parsed = syntax::parse(pattern, flags.contains('x'))
+        .map_err(|e| format!("pattern does not parse (at {}): {}", e.index, e.message))?;
+
+    // The source must really support what it uses; otherwise its meaning is unknown.
+    // The one exception is a different meaning the emitter knows exactly:
+    // Python's \Z is the very end of the text (everyone else's \z).
+    let known_meaning = |feature: Feature| from == "python" && feature == Feature::EndOfTextBeforeNewline;
+    for (feature, _) in &parsed.features {
+        match support(from, *feature) {
+            Some(Support::Supported) => {}
+            Some(Support::DifferentMeaning) if known_meaning(*feature) => {}
+            Some(Support::DifferentMeaning) => {
+                return Err(format!(
+                    "{from} reads {} differently, so the pattern's meaning there is not portable",
+                    feature.describe()
+                ));
+            }
+            _ => return Err(format!("{} is not valid {from}", feature.describe())),
+        }
     }
 
-    let to_python = to == "python";
-    let from_python = from == "python";
-    let chars: Vec<char> = pattern.chars().collect();
-    let mut out = String::with_capacity(pattern.len() + 8);
-    let mut in_class = false;
-    let mut i = 0;
+    let mut groups = Vec::new();
+    collect_groups(&parsed.ast, &mut groups);
+    let (Some(src), Some(tgt)) = (semantics(from), semantics(to)) else {
+        return Err("unknown flavor".to_string());
+    };
+    // Runtime flags carry over, except where the target has no such flag and
+    // does not need it: Ruby's anchors are always line-based (m), and x-mode
+    // whitespace and comments are already gone from the re-emitted pattern.
+    let mut out = Translation::default();
+    for flag in flags.chars() {
+        if tgt.runtime_flags.contains(flag) {
+            out.flags.push(flag);
+        } else if flag == 'm' && tgt.anchors_always_multiline {
+            out.rewrites.push(format!("m flag dropped: {to}'s ^ and $ always match at line breaks"));
+        } else if flag == 'x' {
+            out.rewrites.push(format!("x flag dropped: {to} has none, and the translated pattern does not need it"));
+        } else {
+            return Err(format!("{to} has no '{flag}' flag"));
+        }
+    }
 
-    while i < chars.len() {
-        let c = chars[i];
+    let mut emitter = Emitter {
+        from,
+        to,
+        src,
+        tgt,
+        groups,
+        // `extended` follows the target: literal spaces need escaping only if it runs in x mode.
+        mode: Mode { multiline: flags.contains('m'), dotall: flags.contains('s'), extended: out.flags.contains('x') },
+        out,
+    };
+    let text = emitter.emit(&parsed.ast)?;
+    emitter.out.pattern = text;
+    Ok(emitter.out)
+}
 
-        if c == '\\' {
-            // `\k<name>` -> `(?P=name)` when targeting Python.
-            if !in_class && to_python && chars.get(i + 1) == Some(&'k') && chars.get(i + 2) == Some(&'<') {
-                if let Some((name, next)) = read_until(&chars, i + 3, '>') {
-                    out.push_str(&format!("(?P={name})"));
-                    i = next;
-                    continue;
+#[derive(Clone, Copy)]
+struct Mode {
+    multiline: bool,
+    dotall: bool,
+    extended: bool,
+}
+
+/// Capture groups in opening order: (index, name).
+fn collect_groups(node: &Node, out: &mut Vec<(u32, Option<String>)>) {
+    match &node.token {
+        Token::CaptureGroup { index, name, inner } => {
+            out.push((*index, name.clone()));
+            collect_groups(inner, out);
+        }
+        Token::Quantifier { inner, .. }
+        | Token::Group { inner, .. }
+        | Token::Lookaround { inner, .. }
+        | Token::AtomicGroup(inner) => collect_groups(inner, out),
+        Token::Conditional { yes, no, .. } => {
+            collect_groups(yes, out);
+            if let Some(no) = no {
+                collect_groups(no, out);
+            }
+        }
+        Token::Alternation(items) | Token::Concat(items) => items.iter().for_each(|n| collect_groups(n, out)),
+        _ => {}
+    }
+}
+
+enum Anchor {
+    TextStart,
+    LineStart,
+    TextEnd,
+    TextEndOrFinalNewline,
+    LineEnd,
+}
+
+/// A `\d`, `\w` or `\s` after translation.
+enum Shorthand {
+    /// Same text works in the target.
+    Keep(String),
+    /// Must be spelled out as these class members; `negated` for `\D` and friends.
+    Members { members: String, negated: bool },
+}
+
+struct Emitter<'a> {
+    from: &'a str,
+    to: &'a str,
+    src: &'static Semantics,
+    tgt: &'static Semantics,
+    groups: Vec<(u32, Option<String>)>,
+    mode: Mode,
+    out: Translation,
+}
+
+impl Emitter<'_> {
+    fn supports(&self, feature: Feature) -> bool {
+        support(self.to, feature) == Some(Support::Supported)
+    }
+
+    fn unsupported(&self, feature: Feature) -> String {
+        format!("{} is not supported by {}", feature.describe(), self.to)
+    }
+
+    fn require(&self, feature: Feature) -> Result<(), String> {
+        if self.supports(feature) {
+            Ok(())
+        } else {
+            Err(self.unsupported(feature))
+        }
+    }
+
+    fn rewrite(&mut self, note: String) {
+        if !self.out.rewrites.contains(&note) {
+            self.out.rewrites.push(note);
+        }
+    }
+
+    fn warn(&mut self, note: String) {
+        if !self.out.warnings.contains(&note) {
+            self.out.warnings.push(note);
+        }
+    }
+
+    fn has_named_groups(&self) -> bool {
+        self.groups.iter().any(|(_, name)| name.is_some())
+    }
+
+    // ---- group numbers --------------------------------------------------
+
+    /// Group indexes in the order a flavor numbers them.
+    fn numbering(&self, sem: &Semantics) -> Vec<u32> {
+        if sem.unnamed_groups_numbered_first {
+            let unnamed = self.groups.iter().filter(|(_, n)| n.is_none()).map(|(i, _)| *i);
+            let named = self.groups.iter().filter(|(_, n)| n.is_some()).map(|(i, _)| *i);
+            unnamed.chain(named).collect()
+        } else {
+            self.groups.iter().map(|(i, _)| *i).collect()
+        }
+    }
+
+    /// Map a group number as the source means it to the number the target needs.
+    fn map_group_number(&mut self, n: u32) -> Result<u32, String> {
+        let source_order = self.numbering(self.src);
+        let Some(&group) = source_order.get((n as usize).wrapping_sub(1)) else {
+            return Err(format!("\\{n} refers to a group that does not exist"));
+        };
+        if self.tgt.named_groups_disable_numbered && self.has_named_groups() {
+            return Err(format!(
+                "{} does not allow numbered references in a pattern with named groups",
+                self.to
+            ));
+        }
+        let target_order = self.numbering(self.tgt);
+        let position = target_order.iter().position(|&g| g == group).unwrap_or(0);
+        let mapped = position as u32 + 1;
+        if mapped != n {
+            self.rewrite(format!(
+                "group {n} renumbered to {mapped}: {} numbers groups differently",
+                if self.tgt.unnamed_groups_numbered_first { self.to } else { self.from }
+            ));
+        }
+        Ok(mapped)
+    }
+
+    // ---- emission -------------------------------------------------------
+
+    fn emit(&mut self, node: &Node) -> Result<String, String> {
+        match &node.token {
+            Token::Empty => Ok(String::new()),
+            Token::Literal(c) => Ok(self.literal(*c)),
+            Token::Dot => Ok(self.dot()),
+            Token::Class(items) => self.class(items, false, node),
+            Token::NegatedClass(items) => self.class(items, true, node),
+            Token::Assertion(text) => self.assertion(text),
+            Token::KeepOut => {
+                self.require(Feature::KeepOut)?;
+                Ok("\\K".to_string())
+            }
+            Token::Quantifier { min, max, greedy, possessive, inner } => {
+                self.quantifier(*min, *max, *greedy, *possessive, inner)
+            }
+            Token::CaptureGroup { name, inner, .. } => {
+                let open = match name {
+                    Some(name) => self.named_group_open(name)?,
+                    None if self.src.named_groups_disable_numbered && self.has_named_groups() => {
+                        self.rewrite(format!(
+                            "plain groups made non-capturing: in {} they do not capture when named groups exist",
+                            self.from
+                        ));
+                        "(?:".to_string()
+                    }
+                    None => "(".to_string(),
+                };
+                Ok(format!("{open}{})", self.emit(inner)?))
+            }
+            Token::Group { flags: None, inner } => Ok(format!("(?:{})", self.emit(inner)?)),
+            Token::Group { flags: Some(flags), inner } => self.scoped_flags(flags, inner),
+            Token::Lookaround { ahead, negated, inner } => {
+                self.require(if *ahead { Feature::Lookahead } else { Feature::Lookbehind })?;
+                let open = match (ahead, negated) {
+                    (true, false) => "(?=",
+                    (true, true) => "(?!",
+                    (false, false) => "(?<=",
+                    (false, true) => "(?<!",
+                };
+                Ok(format!("{open}{})", self.emit(inner)?))
+            }
+            Token::AtomicGroup(inner) => {
+                self.require(Feature::AtomicGroup)?;
+                Ok(format!("(?>{})", self.emit(inner)?))
+            }
+            Token::Backreference { index, name } => self.backreference(*index, name.as_deref()),
+            Token::Conditional { condition, yes, no } => self.conditional(condition, yes, no.as_deref()),
+            Token::Recursion(target) => self.recursion(target),
+            Token::InlineFlags(flags) => self.inline_flags(flags, node),
+            Token::Comment(text) => {
+                if self.supports(Feature::CommentGroup) {
+                    Ok(format!("(?#{text})"))
+                } else {
+                    self.rewrite(format!("comment group dropped: {} has none", self.to));
+                    Ok(String::new())
                 }
             }
-            out.push(c);
-            if let Some(&escaped) = chars.get(i + 1) {
-                out.push(escaped);
-                i += 2;
-            } else {
-                i += 1;
+            Token::Alternation(branches) => {
+                let parts: Result<Vec<_>, _> = branches.iter().map(|b| self.emit(b)).collect();
+                Ok(parts?.join("|"))
             }
-            continue;
-        }
-
-        if in_class {
-            if c == ']' {
-                in_class = false;
+            Token::Concat(items) => {
+                let mut out = String::new();
+                for (i, item) in items.iter().enumerate() {
+                    let text = self.emit(item)?;
+                    // Keep "\1" followed by a literal digit from reading as "\10".
+                    let next_is_digit = matches!(items.get(i + 1).map(|n| &n.token), Some(Token::Literal(c)) if c.is_ascii_digit());
+                    let numbered = matches!(item.token, Token::Backreference { index: Some(_), .. });
+                    if numbered && next_is_digit {
+                        out.push_str(&format!("(?:{text})"));
+                    } else {
+                        out.push_str(&text);
+                    }
+                }
+                Ok(out)
             }
-            out.push(c);
-            i += 1;
-            continue;
         }
+    }
 
+    fn literal(&self, c: char) -> String {
+        const META: &str = "\\^$.|?*+()[]{}";
         match c {
-            '[' => {
-                in_class = true;
-                out.push(c);
-                i += 1;
-                // A leading `^` and a leading `]` are literal class members.
-                if chars.get(i) == Some(&'^') {
-                    out.push('^');
-                    i += 1;
-                }
-                if chars.get(i) == Some(&']') {
-                    out.push(']');
-                    i += 1;
+            _ if META.contains(c) => format!("\\{c}"),
+            '\n' => "\\n".to_string(),
+            '\r' => "\\r".to_string(),
+            '\t' => "\\t".to_string(),
+            ' ' if self.mode.extended => "\\ ".to_string(),
+            '#' if self.mode.extended => "\\#".to_string(),
+            _ if (c as u32) < 0x20 || c == '\u{7f}' => format!("\\x{:02X}", c as u32),
+            _ => c.to_string(),
+        }
+    }
+
+    /// A character inside brackets, escaped for any flavor.
+    fn class_char(c: char) -> String {
+        match c {
+            '\n' => "\\n".to_string(),
+            '\r' => "\\r".to_string(),
+            '\t' => "\\t".to_string(),
+            '\\' | ']' | '[' | '^' | '-' => format!("\\{c}"),
+            _ if (c as u32) < 0x20 => format!("\\x{:02X}", c as u32),
+            _ => c.to_string(),
+        }
+    }
+
+    fn dot(&mut self) -> String {
+        if self.mode.dotall || self.src.dot_excludes == self.tgt.dot_excludes {
+            return ".".to_string();
+        }
+        self.rewrite(format!(
+            ". spelled out: it excludes different line breaks in {} and {}",
+            self.from, self.to
+        ));
+        let excluded: String = self.src.dot_excludes.chars().map(Self::class_char).collect();
+        format!("[^{excluded}]")
+    }
+
+    // ---- anchors --------------------------------------------------------
+
+    fn source_multiline(&self) -> bool {
+        self.src.anchors_always_multiline || self.mode.multiline
+    }
+
+    fn target_multiline(&self) -> bool {
+        self.tgt.anchors_always_multiline || self.mode.multiline
+    }
+
+    fn assertion(&mut self, text: &str) -> Result<String, String> {
+        let anchor = match text {
+            "^" => if self.source_multiline() { Anchor::LineStart } else { Anchor::TextStart },
+            "$" if self.source_multiline() => Anchor::LineEnd,
+            "$" if self.src.dollar_before_final_newline => Anchor::TextEndOrFinalNewline,
+            "$" => Anchor::TextEnd,
+            "\\A" => Anchor::TextStart,
+            "\\z" => Anchor::TextEnd,
+            // Python's \Z means the very end, like everyone else's \z.
+            "\\Z" if self.from == "python" => Anchor::TextEnd,
+            "\\Z" => Anchor::TextEndOrFinalNewline,
+            "\\G" => {
+                self.require(Feature::ContinueAnchor)?;
+                return Ok("\\G".to_string());
+            }
+            other => return Ok(other.to_string()), // \b, \B
+        };
+        let emitted = self.anchor(&anchor)?;
+        if emitted != text {
+            self.rewrite(format!("{text} written as {emitted} for {}", self.to));
+        }
+        Ok(emitted)
+    }
+
+    fn anchor(&self, anchor: &Anchor) -> Result<String, String> {
+        let multiline = self.target_multiline();
+        let refuse = |what: &str| {
+            Err(format!(
+                "{} cannot express {what}{}",
+                self.to,
+                if self.mode.multiline { " under the m flag" } else { "" }
+            ))
+        };
+        match anchor {
+            Anchor::TextStart if !multiline => Ok("^".to_string()),
+            Anchor::TextStart if self.supports(Feature::StartOfText) => Ok("\\A".to_string()),
+            Anchor::TextStart => refuse("a start-of-text anchor"),
+            Anchor::LineStart if multiline => Ok("^".to_string()),
+            Anchor::LineStart if self.supports(Feature::ScopedFlags) => Ok("(?m:^)".to_string()),
+            Anchor::LineStart => refuse("a start-of-line anchor"),
+            Anchor::TextEnd if self.supports(Feature::EndOfText) => Ok("\\z".to_string()),
+            Anchor::TextEnd if self.to == "python" => Ok("\\Z".to_string()),
+            Anchor::TextEnd if !multiline && !self.tgt.dollar_before_final_newline => Ok("$".to_string()),
+            Anchor::TextEnd => refuse("an end-of-text anchor"),
+            Anchor::TextEndOrFinalNewline if !multiline && self.tgt.dollar_before_final_newline => Ok("$".to_string()),
+            Anchor::TextEndOrFinalNewline if self.to != "python" && self.supports(Feature::EndOfTextBeforeNewline) => {
+                Ok("\\Z".to_string())
+            }
+            Anchor::TextEndOrFinalNewline if self.supports(Feature::Lookahead) => {
+                Ok(format!("(?=\\n?{})", self.anchor(&Anchor::TextEnd)?))
+            }
+            Anchor::TextEndOrFinalNewline => refuse("an end anchor that allows a final newline"),
+            Anchor::LineEnd if multiline => Ok("$".to_string()),
+            Anchor::LineEnd if self.supports(Feature::ScopedFlags) => Ok("(?m:$)".to_string()),
+            Anchor::LineEnd => refuse("an end-of-line anchor"),
+        }
+    }
+
+    // ---- quantifiers and groups ------------------------------------------
+
+    fn quantifier(&mut self, min: u32, max: Option<u32>, greedy: bool, possessive: bool, inner: &Node) -> Result<String, String> {
+        let mut body = self.emit(inner)?;
+        if matches!(inner.token, Token::Concat(_) | Token::Alternation(_)) {
+            body = format!("(?:{body})");
+        }
+        let count = match (min, max) {
+            (0, None) => "*".to_string(),
+            (1, None) => "+".to_string(),
+            (0, Some(1)) => "?".to_string(),
+            (n, Some(m)) if n == m => format!("{{{n}}}"),
+            (n, None) => format!("{{{n},}}"),
+            (n, Some(m)) => format!("{{{n},{m}}}"),
+        };
+        if !possessive {
+            return Ok(format!("{body}{count}{}", if greedy { "" } else { "?" }));
+        }
+        if self.supports(Feature::PossessiveQuantifier) {
+            return Ok(format!("{body}{count}+"));
+        }
+        if self.supports(Feature::AtomicGroup) {
+            self.rewrite(format!("possessive quantifier written as an atomic group for {}", self.to));
+            return Ok(format!("(?>{body}{count})"));
+        }
+        Err(self.unsupported(Feature::PossessiveQuantifier))
+    }
+
+    fn named_group_open(&self, name: &str) -> Result<String, String> {
+        if self.supports(Feature::NamedGroupAngle) {
+            Ok(format!("(?<{name}>"))
+        } else if self.supports(Feature::NamedGroupPython) {
+            Ok(format!("(?P<{name}>"))
+        } else {
+            Err(format!("{} has no named groups", self.to))
+        }
+    }
+
+    fn backreference(&mut self, index: Option<u32>, name: Option<&str>) -> Result<String, String> {
+        match (index, name) {
+            (Some(n), _) => {
+                self.require(Feature::Backreference)?;
+                Ok(format!("\\{}", self.map_group_number(n)?))
+            }
+            (None, Some(name)) if name.starts_with('-') || name.starts_with('+') => {
+                Err(format!("relative backreference \\g{{{name}}} is not translated"))
+            }
+            (None, Some(name)) => {
+                if self.supports(Feature::NamedBackreference) {
+                    Ok(format!("\\k<{name}>"))
+                } else if self.supports(Feature::PythonNamedBackreference) {
+                    Ok(format!("(?P={name})"))
+                } else {
+                    Err(self.unsupported(Feature::NamedBackreference))
                 }
             }
-            '(' if chars.get(i + 1) == Some(&'?') => {
-                // Python `(?P<name>` -> `(?<name>` for other flavors.
-                if from_python && starts_with(&chars, i, "(?P<") {
-                    out.push_str("(?<");
-                    i += 4;
+            (None, None) => Err("empty backreference".to_string()),
+        }
+    }
+
+    fn conditional(&mut self, condition: &str, yes: &Node, no: Option<&Node>) -> Result<String, String> {
+        self.require(Feature::Conditional)?;
+        let condition = if let Ok(n) = condition.parse::<u32>() {
+            self.map_group_number(n)?.to_string()
+        } else if condition == "assertion" {
+            return Err("conditionals on an assertion are not translated".to_string());
+        } else {
+            let name = condition.trim_matches(|c| matches!(c, '<' | '>' | '\''));
+            if name.starts_with('R') || name.is_empty() {
+                return Err(format!("condition ({condition}) is not translated"));
+            }
+            if matches!(self.to, "python" | ".NET") { name.to_string() } else { format!("<{name}>") }
+        };
+        let yes = self.emit(yes)?;
+        let no = match no {
+            Some(no) => format!("|{}", self.emit(no)?),
+            None => String::new(),
+        };
+        Ok(format!("(?({condition}){yes}{no})"))
+    }
+
+    fn recursion(&mut self, target: &str) -> Result<String, String> {
+        self.require(Feature::Recursion)?;
+        if target == "R" {
+            return Ok("(?R)".to_string());
+        }
+        if let Ok(n) = target.parse::<u32>() {
+            return Ok(format!("(?{})", self.map_group_number(n)?));
+        }
+        if target.starts_with(['+', '-']) {
+            return Ok(format!("(?{target})"));
+        }
+        Ok(format!("(?&{target})"))
+    }
+
+    // ---- inline flags ---------------------------------------------------
+
+    /// Canonical (on, off) letters from the source's spelling. Ruby's m means s.
+    fn canonical_flags(&self, raw: &str) -> Result<(String, String), String> {
+        let (on, off) = raw.split_once('-').unwrap_or((raw, ""));
+        let convert = |letters: &str| -> Result<String, String> {
+            letters
+                .chars()
+                .map(|c| match (self.from, c) {
+                    ("ruby", 'm') => Ok('s'),
+                    (_, 'i' | 'm' | 's' | 'x') => Ok(c),
+                    _ => Err(format!("inline flag '{c}' has no portable meaning")),
+                })
+                .collect()
+        };
+        Ok((convert(on)?, convert(off)?))
+    }
+
+    /// The target's spelling of canonical flags. May be empty.
+    fn target_flags(&mut self, on: &str, off: &str, scoped: bool) -> Result<String, String> {
+        if self.to == "javascript" {
+            return Err("JavaScript has no inline flags; pass them as runtime flags instead".to_string());
+        }
+        if self.to == "go" && (on.contains('x') || off.contains('x')) {
+            return Err("Go has no x (extended) mode".to_string());
+        }
+        if self.to == "python" && !scoped && !off.is_empty() {
+            return Err("Python cannot turn flags off for the whole pattern".to_string());
+        }
+        let spell = |letters: &str, me: &mut Self| -> String {
+            letters
+                .chars()
+                .filter_map(|c| match (me.to, c) {
+                    ("ruby", 's') => Some('m'),
+                    ("ruby", 'm') => {
+                        me.rewrite("m flag dropped: Ruby's ^ and $ always match at line breaks".to_string());
+                        None
+                    }
+                    _ => Some(c),
+                })
+                .collect()
+        };
+        let on = spell(on, self);
+        let off = spell(off, self);
+        Ok(if off.is_empty() { on } else { format!("{on}-{off}") })
+    }
+
+    fn apply_flags(&mut self, on: &str, off: &str) {
+        for (letters, value) in [(on, true), (off, false)] {
+            for c in letters.chars() {
+                match c {
+                    'm' => self.mode.multiline = value,
+                    's' => self.mode.dotall = value,
+                    'x' => self.mode.extended = value,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn inline_flags(&mut self, raw: &str, node: &Node) -> Result<String, String> {
+        let (on, off) = self.canonical_flags(raw)?;
+        if self.to == "python" && node.span[0] != 0 {
+            return Err("Python allows inline flags only at the start of the pattern; use a scoped group (?i:…)".to_string());
+        }
+        let spelled = self.target_flags(&on, &off, false)?;
+        self.apply_flags(&on, &off);
+        Ok(if spelled.is_empty() { String::new() } else { format!("(?{spelled})") })
+    }
+
+    fn scoped_flags(&mut self, raw: &str, inner: &Node) -> Result<String, String> {
+        let (on, off) = self.canonical_flags(raw)?;
+        let spelled = self.target_flags(&on, &off, true)?;
+        let saved = self.mode;
+        self.apply_flags(&on, &off);
+        let body = self.emit(inner);
+        self.mode = saved;
+        let body = body?;
+        Ok(if spelled.is_empty() { format!("(?:{body})") } else { format!("(?{spelled}:{body})") })
+    }
+
+    // ---- character classes ----------------------------------------------
+
+    fn class(&mut self, items: &[String], negated: bool, node: &Node) -> Result<String, String> {
+        // A shorthand such as \d outside brackets parses as a one-member class.
+        let item_width: usize = items.first().map_or(0, |i| i.encode_utf16().count());
+        let bare = !negated && items.len() == 1 && node.span[1] - node.span[0] == item_width;
+
+        let mut parts = Vec::new();
+        let mut negated_members = None;
+        for item in items {
+            if let Some(kind) = item.strip_prefix('\\').and_then(|r| r.chars().next()).filter(|_| item.chars().count() == 2) {
+                if "dDwWsS".contains(kind) {
+                    match self.shorthand(kind)? {
+                        Shorthand::Keep(text) => parts.push(text),
+                        Shorthand::Members { members, negated: false } => parts.push(members),
+                        Shorthand::Members { members, negated: true } => {
+                            if items.len() != 1 {
+                                return Err(format!("\\{kind} cannot be spelled out inside a larger class for {}", self.to));
+                            }
+                            negated_members = Some(members);
+                        }
+                    }
                     continue;
                 }
-                // `(?<name>` -> `(?P<name>` for Python; skip lookbehinds `(?<=` / `(?<!`.
-                if to_python && starts_with(&chars, i, "(?<") {
-                    let after = chars.get(i + 3).copied();
-                    if after != Some('=') && after != Some('!') {
-                        out.push_str("(?P<");
-                        i += 3;
-                        continue;
-                    }
+            }
+            if item.starts_with("\\p") || item.starts_with("\\P") {
+                parts.push(self.property(item)?);
+            } else if item.starts_with("[:") {
+                parts.push(self.posix(item)?);
+            } else if item == "]" || item == "[" {
+                parts.push(format!("\\{item}"));
+            } else {
+                parts.push(item.clone());
+            }
+        }
+
+        if let Some(members) = negated_members {
+            // [^\D] is \d: two negations cancel.
+            return Ok(format!("[{}{members}]", if negated { "" } else { "^" }));
+        }
+        let joined = parts.concat();
+        if bare && joined.starts_with('\\') && !joined[1..].contains('\\') {
+            return Ok(joined); // still a lone shorthand or property
+        }
+        Ok(format!("[{}{joined}]", if negated { "^" } else { "" }))
+    }
+
+    fn shorthand(&mut self, kind: char) -> Result<Shorthand, String> {
+        let negated = kind.is_ascii_uppercase();
+        let lower = kind.to_ascii_lowercase();
+        let keep = Shorthand::Keep(format!("\\{kind}"));
+        let spell = |members: String| Shorthand::Members { members, negated };
+        let ascii_space = |s: &str| -> String { s.chars().map(Self::class_char).collect() };
+
+        let (src_unicode, tgt_unicode) = match lower {
+            'd' => (self.src.unicode_digit, self.tgt.unicode_digit),
+            'w' => (self.src.unicode_word, self.tgt.unicode_word),
+            _ => match (self.src.space, self.tgt.space) {
+                (a, b) if a == b => return Ok(keep),
+                (Space::Ascii(members), _) => {
+                    self.rewrite(format!("\\{kind} spelled out as ASCII whitespace, as in {}", self.from));
+                    return Ok(spell(ascii_space(members)));
                 }
-                // Python `(?P=name)` -> `\k<name>` for other flavors.
-                if from_python && starts_with(&chars, i, "(?P=") {
-                    if let Some((name, next)) = read_until(&chars, i + 4, ')') {
-                        out.push_str(&format!("\\k<{name}>"));
-                        i = next;
-                        continue;
-                    }
-                }
-                if to == "javascript" && (starts_with(&chars, i, "(?(") || starts_with(&chars, i, "(?>")) {
-                    return Err(format!(
-                        "construct at position {i} is not supported by javascript (conditional or atomic group)"
+                _ => {
+                    self.warn(format!(
+                        "\\{kind} matches different whitespace in {} and {}; no exact translation",
+                        self.from, self.to
                     ));
+                    return Ok(keep);
                 }
-                out.push(c);
-                i += 1;
-            }
-            _ => {
-                out.push(c);
-                i += 1;
-            }
+            },
+        };
+        if src_unicode == tgt_unicode {
+            return Ok(keep);
         }
+        if !src_unicode {
+            self.rewrite(format!("\\{kind} spelled out as ASCII, as in {}", self.from));
+            return Ok(spell(if lower == 'd' { "0-9".to_string() } else { "A-Za-z0-9_".to_string() }));
+        }
+        if lower == 'd' && self.supports(Feature::UnicodeProperty) {
+            self.rewrite(format!("\\{kind} written as \\{}{{Nd}} to keep Unicode digits", if negated { 'P' } else { 'p' }));
+            return Ok(Shorthand::Keep(format!("\\{}{{Nd}}", if negated { 'P' } else { 'p' })));
+        }
+        self.warn(format!(
+            "\\{kind} matches Unicode characters in {} but only ASCII in {}",
+            self.from, self.to
+        ));
+        Ok(keep)
     }
 
-    Ok(out)
-}
-
-fn starts_with(chars: &[char], at: usize, prefix: &str) -> bool {
-    prefix.chars().enumerate().all(|(k, p)| chars.get(at + k) == Some(&p))
-}
-
-/// Read characters from `start` up to `terminator`. Returns the collected
-/// text and the index just past the terminator, or `None` if unterminated.
-fn read_until(chars: &[char], start: usize, terminator: char) -> Option<(String, usize)> {
-    let mut name = String::new();
-    let mut j = start;
-    while let Some(&ch) = chars.get(j) {
-        if ch == terminator {
-            return if name.is_empty() { None } else { Some((name, j + 1)) };
+    fn property(&mut self, item: &str) -> Result<String, String> {
+        self.require(Feature::UnicodeProperty)?;
+        let name = item.get(2..).unwrap_or("").trim_matches(|c| c == '{' || c == '}');
+        let mut chars = name.chars();
+        let general_category = matches!(chars.next(), Some('L' | 'M' | 'N' | 'P' | 'S' | 'Z' | 'C'))
+            && chars.clone().count() <= 1
+            && chars.all(|c| c.is_ascii_lowercase());
+        if !general_category {
+            self.warn(format!("Unicode property name '{name}' may be spelled differently in {}", self.to));
         }
-        name.push(ch);
-        j += 1;
+        Ok(item.to_string())
     }
-    None
+
+    fn posix(&mut self, item: &str) -> Result<String, String> {
+        let name = item.trim_start_matches("[:").trim_end_matches(":]");
+        let same_meaning = self.supports(Feature::PosixClass) && self.src.posix_unicode == self.tgt.posix_unicode;
+        if same_meaning {
+            return Ok(item.to_string());
+        }
+        if name.starts_with('^') {
+            return Err(format!("negated POSIX class {item} is not translated for {}", self.to));
+        }
+        let (ascii, unicode) = match name {
+            "alpha" => ("a-zA-Z", Some("\\p{L}")),
+            "digit" => ("0-9", Some("\\p{Nd}")),
+            "alnum" => ("a-zA-Z0-9", Some("\\p{L}\\p{Nd}")),
+            "upper" => ("A-Z", Some("\\p{Lu}")),
+            "lower" => ("a-z", Some("\\p{Ll}")),
+            "xdigit" => ("0-9A-Fa-f", Some("0-9A-Fa-f")),
+            "space" => ("\\t\\n\\x0B\\f\\r ", None),
+            _ => return Err(format!("POSIX class {item} is not translated")),
+        };
+        if !self.src.posix_unicode {
+            self.rewrite(format!("{item} spelled out as ASCII for {}", self.to));
+            return Ok(ascii.to_string());
+        }
+        if let Some(property) = unicode {
+            if self.supports(Feature::UnicodeProperty) {
+                self.rewrite(format!("{item} written as {property} to keep Unicode letters and digits"));
+                return Ok(property.to_string());
+            }
+        }
+        self.warn(format!("{item} covers Unicode in {} but only ASCII as translated for {}", self.from, self.to));
+        Ok(ascii.to_string())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn python_named_group_to_javascript() {
-        assert_eq!(transpile_pattern("(?P<y>\\d+)", "python", "javascript").unwrap(), "(?<y>\\d+)");
+    fn t(p: &str, from: &str, to: &str) -> String {
+        translate(p, from, to, "").map(|t| t.pattern).unwrap_or_else(|e| panic!("{p} {from}->{to}: {e}"))
+    }
+
+    fn tr(p: &str, from: &str, to: &str, flags: &str) -> Translation {
+        translate(p, from, to, flags).unwrap_or_else(|e| panic!("{p} {from}->{to}: {e}"))
     }
 
     #[test]
-    fn javascript_named_group_to_python() {
-        assert_eq!(transpile_pattern("(?<y>\\d+)", "javascript", "python").unwrap(), "(?P<y>\\d+)");
+    fn named_groups_and_backreferences_follow_the_target() {
+        assert_eq!(t("(?P<y>a)(?P=y)", "python", "javascript"), "(?<y>a)\\k<y>");
+        assert_eq!(t("(?<y>a)\\k<y>", "javascript", "python"), "(?P<y>a)(?P=y)");
+        assert_eq!(t("(?'y'a)\\k'y'", "pcre2", "javascript"), "(?<y>a)\\k<y>");
     }
 
     #[test]
-    fn named_backreference_round_trip() {
-        assert_eq!(transpile_pattern("(?P<w>a)(?P=w)", "python", "javascript").unwrap(), "(?<w>a)\\k<w>");
-        assert_eq!(transpile_pattern("(?<w>a)\\k<w>", "javascript", "python").unwrap(), "(?P<w>a)(?P=w)");
+    fn same_meaning_text_is_left_alone() {
+        assert_eq!(t("(?<=a)b", "javascript", "python"), "(?<=a)b");
+        assert_eq!(t("[(?P<x>)]", "python", "javascript"), "[(?P<x>)]");
+        assert_eq!(t("a+?b{2,3}", "pcre2", "java"), "a+?b{2,3}");
     }
 
     #[test]
-    fn lookbehind_is_not_treated_as_named_group() {
-        assert_eq!(transpile_pattern("(?<=a)b", "javascript", "python").unwrap(), "(?<=a)b");
+    fn possessive_becomes_atomic_where_only_atomic_exists() {
+        let out = tr("a++b", "pcre2", ".NET", "");
+        assert_eq!(out.pattern, "(?>a+)b");
+        assert!(out.rewrites[0].contains("atomic"));
+        assert!(translate("a++", "pcre2", "javascript", "").is_err());
     }
 
     #[test]
-    fn class_contents_are_left_alone() {
-        assert_eq!(transpile_pattern("[(?P<x>)]", "python", "javascript").unwrap(), "[(?P<x>)]");
+    fn anchors_keep_their_meaning() {
+        assert_eq!(t("\\Aa", "pcre2", "javascript"), "^a");
+        assert!(translate("\\Aa", "pcre2", "javascript", "m").is_err());
+        assert_eq!(t("a\\z", "pcre2", "python"), "a\\Z");
+        // Python's $ already means "end, or before a final newline", like pcre2's \Z.
+        assert_eq!(t("a\\Z", "pcre2", "python"), "a$");
+        assert_eq!(t("a\\Z", "pcre2", "javascript"), "a(?=\\n?$)");
+        assert_eq!(t("a\\Z", "python", "pcre2"), "a\\z"); // Python's \Z is the very end
     }
 
     #[test]
-    fn unsupported_target_is_an_error() {
-        assert!(transpile_pattern("(?>a)", "pcre2", "javascript").is_err());
-        assert!(transpile_pattern("a", "cobol", "javascript").is_err());
+    fn dollar_moves_between_final_newline_and_true_end() {
+        // pcre2's $ allows a final newline; Go's does not, and Go has no lookahead.
+        assert!(translate("a$", "pcre2", "go", "").is_err());
+        assert_eq!(t("a$", "go", "pcre2"), "a\\z");
+        assert_eq!(t("a$", "pcre2", "javascript"), "a(?=\\n?$)");
+    }
+
+    #[test]
+    fn ruby_anchors_are_line_based() {
+        assert_eq!(t("^b", "ruby", "pcre2"), "(?m:^)b");
+        assert_eq!(t("^b", "pcre2", "ruby"), "\\Ab");
+    }
+
+    #[test]
+    fn ruby_flag_letters_are_translated() {
+        assert_eq!(t("(?s)a.b", "pcre2", "ruby"), "(?m)a.b");
+        assert_eq!(t("(?m)a.b", "ruby", "pcre2"), "(?s)a.b");
+        assert!(translate("(?i)a", "pcre2", "javascript", "").is_err());
+    }
+
+    #[test]
+    fn python_needs_global_flags_first() {
+        assert_eq!(t("(?i)ab", "pcre2", "python"), "(?i)ab");
+        assert!(translate("a(?i)b", "pcre2", "python", "").is_err());
+        assert_eq!(t("a(?i:b)", "pcre2", "python"), "a(?i:b)");
+    }
+
+    #[test]
+    fn dot_keeps_its_line_break_rules() {
+        assert_eq!(t("a.b", "python", "javascript"), "a[^\\n]b");
+        assert_eq!(t("a.b", "pcre2", "perl"), "a.b");
+        assert_eq!(tr("a.b", "python", "javascript", "s").pattern, "a.b");
+    }
+
+    #[test]
+    fn shorthands_keep_ascii_or_unicode_meaning() {
+        assert_eq!(t("\\d+", "javascript", "python"), "[0-9]+");
+        assert_eq!(t("[\\da-f]", "javascript", "python"), "[0-9a-f]");
+        assert_eq!(t("\\D", "javascript", "python"), "[^0-9]");
+        assert_eq!(t("\\d", "python", "java"), "\\p{Nd}");
+        let js = tr("\\w", "python", "javascript", "");
+        assert_eq!(js.pattern, "\\w");
+        assert!(!js.warnings.is_empty());
+        assert_eq!(t("\\d", "pcre2", "perl"), "\\d");
+    }
+
+    #[test]
+    fn posix_classes_are_spelled_out_where_needed() {
+        assert_eq!(t("[[:alpha:]]", "go", "javascript"), "[a-zA-Z]");
+        assert_eq!(t("[[:alpha:]]", "pcre2", "java"), "[\\p{L}]");
+        assert_eq!(t("[[:alpha:]]", "pcre2", "perl"), "[[:alpha:]]");
+    }
+
+    #[test]
+    fn dotnet_numbers_unnamed_groups_first() {
+        let out = tr("(?<n>a)(b)\\2", "pcre2", ".NET", "");
+        assert_eq!(out.pattern, "(?<n>a)(b)\\1");
+        assert!(out.rewrites[0].contains("renumbered"));
+        assert_eq!(t("(?<n>a)(b)\\1", ".NET", "pcre2"), "(?<n>a)(b)\\2");
+    }
+
+    #[test]
+    fn ruby_rejects_numbered_references_with_named_groups() {
+        assert!(translate("(?<n>a)(b)\\2", "pcre2", "ruby", "").is_err());
+        assert_eq!(t("(a)\\1", "pcre2", "ruby"), "(a)\\1");
+    }
+
+    #[test]
+    fn comments_are_dropped_and_quotes_expanded() {
+        assert_eq!(t("a(?#note)b", "pcre2", "javascript"), "ab");
+        assert_eq!(t("\\Qa.b\\E", "pcre2", "python"), "a\\.b");
+    }
+
+    #[test]
+    fn backreference_before_a_digit_stays_unambiguous() {
+        assert_eq!(t("(a)\\1(?:0)", "pcre2", "java"), "(a)\\1(?:0)");
+        assert_eq!(t("(a)\\g{1}0", "pcre2", "java"), "(a)(?:\\1)0");
+    }
+
+    #[test]
+    fn missing_features_are_refused_with_a_reason() {
+        let err = translate("(?<=a)b", "pcre2", "go", "").unwrap_err();
+        assert!(err.contains("not supported by go"), "{err}");
+        assert!(translate("(?>a)b", "pcre2", "javascript", "").unwrap_err().contains("not supported by javascript"));
+        assert!(translate("a\\Kb", "pcre2", "python", "").is_err());
+        assert!(translate("\\p{L}", "pcre2", "python", "").is_err());
+    }
+
+    #[test]
+    fn source_constructs_with_a_different_meaning_are_refused() {
+        assert!(translate("\\Aa", "javascript", "pcre2", "").unwrap_err().contains("differently"));
+    }
+
+    #[test]
+    fn runtime_flags_are_translated_too() {
+        let ruby = tr("^b$", "pcre2", "ruby", "m");
+        assert_eq!((ruby.pattern.as_str(), ruby.flags.as_str()), ("^b$", ""));
+        let js = tr("a b", "pcre2", "javascript", "x");
+        assert_eq!((js.pattern.as_str(), js.flags.as_str()), ("ab", ""));
+        assert_eq!(tr("a\\ b", "pcre2", "javascript", "x").pattern, "a b");
+        assert_eq!(tr("a", "pcre2", "java", "imsx").flags, "imsx");
+    }
+
+    #[test]
+    fn unknown_flavors_are_errors() {
+        assert!(translate("a", "cobol", "javascript", "").is_err());
+        assert!(translate("a", "javascript", "cobol", "").is_err());
     }
 }

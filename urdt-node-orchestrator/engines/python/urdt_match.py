@@ -1,7 +1,14 @@
-"""Python (re) engine for URDT. Reads one JSON request on stdin, writes one JSON reply.
+"""Python (re) engine for URDT, run as a persistent helper.
 
-Protocol: {"pattern", "flags", "target"} -> {"isValid", "error", "matches", "truncated"}
-Indexes are UTF-16 code units so they match JavaScript strings.
+Protocol: writes {"ready": true} once started, then reads one JSON request per
+line on stdin and writes one JSON reply per line on stdout:
+  {"pattern", "flags", "target", "timeoutMs"} -> {"isValid", "error", "matches", "truncated"}
+Indexes are UTF-16 code units so they match JavaScript strings. error.index is
+null when Python gives no position.
+
+Python's re cannot be interrupted mid-match, so the Node orchestrator enforces
+the time limit by killing this process at the deadline; the next request
+starts a fresh one.
 """
 import json
 import re
@@ -11,12 +18,16 @@ MAX_MATCHES = 10_000
 FLAG_BITS = {"i": re.IGNORECASE, "m": re.MULTILINE, "s": re.DOTALL, "x": re.VERBOSE}
 
 
-def reply(payload):
-    sys.stdout.write(json.dumps(payload))
+def utf16_len(text):
+    return len(text.encode("utf-16-le")) // 2
 
 
-def main():
-    req = json.loads(sys.stdin.read())
+def invalid(message, index=None):
+    return {"isValid": False, "error": {"message": message, "index": index},
+            "matches": [], "truncated": False}
+
+
+def handle(req):
     flags = 0
     for f in req["flags"]:
         flags |= FLAG_BITS.get(f, 0)
@@ -24,9 +35,9 @@ def main():
     try:
         rx = re.compile(req["pattern"], flags)
     except re.error as err:
-        reply({"isValid": False, "error": {"message": err.msg, "index": err.pos or 0},
-               "matches": [], "truncated": False})
-        return
+        # err.pos counts code points; convert to UTF-16 units.
+        pos = None if err.pos is None else utf16_len(req["pattern"][:err.pos])
+        return invalid(err.msg, pos)
 
     target = req["target"]
     matches, truncated = [], False
@@ -34,9 +45,27 @@ def main():
         if len(matches) == MAX_MATCHES:
             truncated = True
             break
-        utf16_index = len(target[:m.start()].encode("utf-16-le")) // 2
+        utf16_index = utf16_len(target[:m.start()])
         matches.append({"value": m.group(0), "index": utf16_index, "groups": m.groupdict()})
-    reply({"isValid": True, "error": None, "matches": matches, "truncated": truncated})
+    return {"isValid": True, "error": None, "matches": matches, "truncated": truncated}
+
+
+def main():
+    out = sys.stdout
+    out.write(json.dumps({"ready": True}) + "\n")
+    out.flush()
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            return  # stdin closed: the orchestrator is gone
+        if not line.strip():
+            continue
+        try:
+            reply = handle(json.loads(line))
+        except Exception as err:  # never let one bad request kill the helper
+            reply = invalid(f"helper error: {err}")
+        out.write(json.dumps(reply) + "\n")
+        out.flush()
 
 
 if __name__ == "__main__":

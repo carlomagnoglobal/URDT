@@ -2,7 +2,7 @@
 // "Universal" here means write a pattern once in its source flavor and run it
 // everywhere, translating syntax with the Rust transpiler where it has a meaning.
 import path from 'node:path';
-import { ENGINE_DIR, FLAVORS, checkFlags, failure } from './common.js';
+import { ENGINE_DIR, FLAVORS, MATCH_TIMEOUT_MS, checkFlags, failure } from './common.js';
 import { runJavaScript } from './javascript.js';
 import { runHelper } from './subprocess.js';
 import { transpile_pattern, match_pattern, analyze_pattern } from '../../native/urdt-wasm/urdt_core_rs.js';
@@ -26,14 +26,14 @@ function runRust({ pattern, flags, target }) {
   const elapsed = performance.now() - started;
   return Promise.resolve(unifiedResult('rust', {
     isValid: body.isValid,
-    error: body.error ? { message: body.error, index: 0 } : null,
+    error: body.error ? { message: body.error, index: body.errorIndex ?? null } : null,
     matches: body.matches,
     truncated: body.truncated,
   }, elapsed));
 }
 
 const ENGINES = {
-  javascript: ({ pattern, flags, target }) => runJavaScript(pattern, flags, target),
+  javascript: ({ pattern, flags, target, timeoutMs }) => runJavaScript(pattern, flags, target, { timeoutMs }),
   rust: runRust,
   java: (req) => runHelper({ flavor: 'java', command: JAVA, args: ['-cp', JAVA_CLASSES, 'UrdtMatch'], ...req }),
   ruby: (req) => runHelper({ flavor: 'ruby', command: RUBY, args: [path.join(ENGINE_DIR, 'ruby', 'urdt_match.rb')], ...req }),
@@ -55,24 +55,52 @@ const ENGINES = {
 };
 
 /** Run `pattern`, written in `flavor`'s own syntax, against `target`. */
-export function runEngine(flavor, { pattern, flags = '', target }) {
+/**
+ * `timeoutMs` (default 200) is the match budget; it applies to every backtracking
+ * engine. Rust and Go are linear-time, so they cannot run away.
+ */
+export function runEngine(flavor, { pattern, flags = '', target, timeoutMs = MATCH_TIMEOUT_MS }) {
   if (!FLAVORS.includes(flavor)) {
     return Promise.resolve(failure(flavor, `unknown flavor '${flavor}'; expected one of ${FLAVORS.join(', ')}`));
   }
   const flagError = checkFlags(flavor, flags);
   if (flagError) return Promise.resolve(failure(flavor, flagError));
-  return ENGINES[flavor]({ pattern, flags, target });
+  return ENGINES[flavor]({ pattern, flags, target, timeoutMs })
+    .then((result) => locateError(result, flavor, pattern, flags));
+}
+
+/**
+ * Gives every error a numeric `index` (UTF-16, spec: where the pattern failed)
+ * and says where it came from:
+ * - "engine": the flavor's own engine reported it
+ * - "core": the engine gave none (JavaScript, Ruby, Go), so it comes from the
+ *   universal parser
+ * - "none": not a place in the pattern (timeouts, bad flags, helper failures),
+ *   or nobody knows; index is 0
+ */
+function locateError(result, flavor, pattern, flags) {
+  const { error } = result;
+  if (!error || error.indexSource) return result;
+  if (Number.isInteger(error.index)) {
+    return { ...result, error: { ...error, indexSource: 'engine' } };
+  }
+  const core = JSON.parse(analyze_pattern(pattern, flavor, flags));
+  const known = !core.isValid && Number.isInteger(core.error?.index);
+  return {
+    ...result,
+    error: { ...error, index: known ? core.error.index : 0, indexSource: known ? 'core' : 'none' },
+  };
 }
 
 /**
  * Translate `pattern` from `source` into every flavor and run them all.
  * Flavors the pattern cannot be translated into are reported as skipped, not guessed.
  */
-export async function runAllFlavors({ pattern, source, flags = '', target }) {
-  const results = await Promise.all(planTranslations(pattern, source).map(async (plan) => {
+export async function runAllFlavors({ pattern, source, flags = '', target, timeoutMs = MATCH_TIMEOUT_MS }) {
+  const results = await Promise.all(planTranslations(pattern, source, flags).map(async (plan) => {
     if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
-    const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags, target });
-    return { ...result, pattern: plan.pattern };
+    const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags: plan.flags, target, timeoutMs });
+    return { ...result, pattern: plan.pattern, flags: plan.flags, translation: plan.translation };
   }));
 
   return { source, pattern, results, consensus: consensus(results) };
@@ -103,10 +131,10 @@ export async function validatePattern(flavor, { pattern, flags = '' }) {
 
 /** Translate `pattern` from `source` into every flavor and validate each. */
 export async function validateAllFlavors({ pattern, source, flags = '' }) {
-  const results = await Promise.all(planTranslations(pattern, source).map(async (plan) => {
+  const results = await Promise.all(planTranslations(pattern, source, flags).map(async (plan) => {
     if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
-    const result = await validatePattern(plan.flavor, { pattern: plan.pattern, flags });
-    return { ...result, pattern: plan.pattern };
+    const result = await validatePattern(plan.flavor, { pattern: plan.pattern, flags: plan.flags });
+    return { ...result, pattern: plan.pattern, flags: plan.flags, translation: plan.translation };
   }));
   const ran = results.filter((r) => !r.skipped);
   return {
@@ -115,20 +143,37 @@ export async function validateAllFlavors({ pattern, source, flags = '' }) {
     results,
     validIn: ran.filter((r) => r.isValid).map((r) => r.flavor),
     invalidIn: ran.filter((r) => !r.isValid).map((r) => r.flavor),
+    // The translator refused: the flavor has no equivalent for something the pattern uses.
+    notExpressibleIn: results.filter((r) => r.skipped).map((r) => r.flavor),
   };
 }
 
-function planTranslations(pattern, source) {
+/**
+ * Translate `pattern` from `source` into every flavor, keeping its meaning
+ * under `flags`. Each plan carries the translated pattern plus the rewrites made
+ * and any warnings, or the reason the flavor cannot express it.
+ */
+function planTranslations(pattern, source, flags = '') {
   if (!FLAVORS.includes(source)) {
     throw new Error(`unknown source flavor '${source}'`);
   }
   return FLAVORS.map((flavor) => {
-    if (flavor === source) return { flavor, pattern };
-    const translated = JSON.parse(transpile_pattern(pattern, source, flavor));
+    if (flavor === source) return { flavor, pattern, flags, translation: { rewrites: [], warnings: [] } };
+    const translated = JSON.parse(transpile_pattern(pattern, source, flavor, flags));
     return translated.ok
-      ? { flavor, pattern: translated.pattern }
+      ? {
+        flavor,
+        pattern: translated.pattern,
+        flags: translated.flags,
+        translation: { rewrites: translated.rewrites, warnings: translated.warnings },
+      }
       : { flavor, skipped: translated.error };
   });
+}
+
+/** Translate one pattern between two flavors. */
+export function translatePattern(pattern, from, to, flags = '') {
+  return JSON.parse(transpile_pattern(pattern, from, to, flags));
 }
 
 // Canonical form so key order inside groups does not count as a disagreement.

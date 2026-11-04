@@ -6,8 +6,10 @@
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+mod explain;
 mod features;
 mod matcher;
+mod semantics;
 mod syntax;
 mod transpile;
 
@@ -28,6 +30,7 @@ pub fn match_pattern(pattern: &str, flags: &str, target: &str) -> String {
         "matches": outcome.matches,
         "truncated": outcome.truncated,
         "error": outcome.error,
+        "errorIndex": outcome.error_index,
     }))
 }
 
@@ -112,12 +115,40 @@ pub fn feature_support() -> String {
     to_json(features::matrix_json())
 }
 
-/// Rewrite `pattern` from one flavor's syntax to another.
-/// Returns `{ "ok": true, "pattern": ... }` or `{ "ok": false, "error": ... }`.
+/// Explain `pattern` as `flavor` reads it, part by part, with notes on where
+/// other flavors differ. Returns `{ ok: true, pattern, flavor, flags, parts }`
+/// or `{ ok: false, error: { message, index } }`.
 #[wasm_bindgen]
-pub fn transpile_pattern(pattern: &str, from: &str, to: &str) -> String {
-    match transpile::transpile_pattern(pattern, from, to) {
-        Ok(out) => to_json(json!({ "ok": true, "pattern": out })),
+pub fn explain_pattern(pattern: &str, flavor: &str, flags: &str) -> String {
+    match explain::explain(pattern, flavor, flags) {
+        Ok(explanation) => {
+            let mut value = json!(explanation);
+            value["ok"] = json!(true);
+            to_json(value)
+        }
+        Err((message, index)) => to_json(json!({ "ok": false, "error": { "message": message, "index": index } })),
+    }
+}
+
+/// What the same syntax means in each flavor where they differ (measured).
+#[wasm_bindgen]
+pub fn semantics_table() -> String {
+    to_json(semantics::table_json())
+}
+
+/// Translate `pattern` from one flavor to another, keeping its meaning under
+/// the runtime `flags` (i, m, s, x) both will run with.
+/// Returns `{ ok: true, pattern, rewrites, warnings }` or `{ ok: false, error }`.
+#[wasm_bindgen]
+pub fn transpile_pattern(pattern: &str, from: &str, to: &str, flags: &str) -> String {
+    match transpile::translate(pattern, from, to, flags) {
+        Ok(out) => to_json(json!({
+            "ok": true,
+            "pattern": out.pattern,
+            "flags": out.flags,
+            "rewrites": out.rewrites,
+            "warnings": out.warnings,
+        })),
         Err(error) => to_json(json!({ "ok": false, "error": error })),
     }
 }

@@ -1,0 +1,7 @@
+(cat|dog)*?s   [java]
+├─ (cat|dog)*?     zero or more times, as few times as possible:
+│  └─ (cat|dog)    capture group 1
+│     └─ cat|dog   one of 2 alternatives:
+│        ├─ cat    the text "cat"
+│        └─ dog    the text "dog"
+└─ s               the character "s"

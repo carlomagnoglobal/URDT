@@ -1,10 +1,16 @@
-//! PCRE2 engine for URDT. Reads one JSON request on stdin, writes one JSON reply.
-//! Protocol: {"pattern","flags","target"} -> {"isValid","error","matches","truncated"}
+//! PCRE2 engine for URDT, run as a persistent helper.
+//!
+//! Protocol: writes {"ready":true} once started, then reads one JSON request
+//! per line on stdin and writes one JSON reply per line on stdout:
+//!   {"pattern","flags","target","timeoutMs"} -> {"isValid","error","matches","truncated"}
+//!
+//! PCRE2 stops runaway matches itself with its built-in match limit
+//! ("match limit exceeded"); the orchestrator's watchdog bounds the rest.
 
 use pcre2::bytes::RegexBuilder;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::io::{self, Read};
+use std::io::{self, BufRead, Write};
 
 const MAX_MATCHES: usize = 10_000;
 
@@ -15,24 +21,12 @@ struct Request {
     target: String,
 }
 
-fn reply(value: Value) {
-    println!("{value}");
+/// `index` is null when there is no pattern position (match-time errors).
+fn invalid(message: String, index: Option<usize>) -> Value {
+    json!({"isValid": false, "error": {"message": message, "index": index}, "matches": [], "truncated": false})
 }
 
-fn main() {
-    let mut input = String::new();
-    if io::stdin().read_to_string(&mut input).is_err() {
-        reply(json!({"isValid": false, "error": {"message": "unreadable stdin", "index": 0}, "matches": [], "truncated": false}));
-        return;
-    }
-    let req: Request = match serde_json::from_str(&input) {
-        Ok(r) => r,
-        Err(e) => {
-            reply(json!({"isValid": false, "error": {"message": e.to_string(), "index": 0}, "matches": [], "truncated": false}));
-            return;
-        }
-    };
-
+fn handle(req: &Request) -> Value {
     let mut builder = RegexBuilder::new();
     // UTF matching plus Unicode properties, so \w and . behave as in the other engines.
     builder.utf(true).ucp(true);
@@ -48,10 +42,14 @@ fn main() {
 
     let regex = match builder.build(&req.pattern) {
         Ok(r) => r,
+        // PCRE2 reports a UTF-8 byte offset; convert it to UTF-16 units.
         Err(e) => {
-            let index = e.offset().unwrap_or(0);
-            reply(json!({"isValid": false, "error": {"message": e.to_string(), "index": index}, "matches": [], "truncated": false}));
-            return;
+            let index = e.offset().map(|bytes| {
+                String::from_utf8_lossy(&req.pattern.as_bytes()[..bytes.min(req.pattern.len())])
+                    .encode_utf16()
+                    .count()
+            });
+            return invalid(e.to_string(), index);
         }
     };
 
@@ -66,10 +64,8 @@ fn main() {
         }
         let captures = match captures {
             Ok(c) => c,
-            Err(e) => {
-                reply(json!({"isValid": false, "error": {"message": e.to_string(), "index": 0}, "matches": [], "truncated": false}));
-                return;
-            }
+            // Includes "match limit exceeded" on catastrophic backtracking.
+            Err(e) => return invalid(e.to_string(), None),
         };
         let whole = match captures.get(0) {
             Some(m) => m,
@@ -87,5 +83,31 @@ fn main() {
         matches.push(json!({"value": as_text(&whole), "index": utf16_index, "groups": groups}));
     }
 
-    reply(json!({"isValid": true, "error": null, "matches": matches, "truncated": truncated}));
+    json!({"isValid": true, "error": null, "matches": matches, "truncated": truncated})
+}
+
+fn main() {
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    let mut emit = |value: Value| -> io::Result<()> {
+        writeln!(out, "{value}")?;
+        out.flush()
+    };
+
+    if emit(json!({"ready": true})).is_err() {
+        return;
+    }
+    for line in io::stdin().lock().lines() {
+        let Ok(line) = line else { return };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Request>(&line) {
+            Ok(req) => handle(&req),
+            Err(e) => invalid(format!("helper error: {e}"), None),
+        };
+        if emit(reply).is_err() {
+            return; // the orchestrator went away
+        }
+    }
 }
