@@ -1,0 +1,128 @@
+This specification document serves as the high-performance engine subsystem specification for Project URDT. It complements the Node.js architecture by implementing a core compilation and matching engine written in Rust.
+This Rust subsystem will compile to WebAssembly (WASM) for the cloud/Node.js orchestrator and run natively as a high-speed library to guarantee deterministic performance, prevent catastrophic backtracking, and handle cross-engine translation.
+
+Specification Document: Project URDT — Rust Engine Subsystem (Component: urdt-core-rs)
+
+Target Environment: Node.js WASM Bindings (@urdt/core-wasm) & Native CLI Addon
+Language/Toolchain: Rust (Edition 2021), wasm-pack
+Status: Complementary Specification to Node.js Orchestrator Doc
+
+1. Executive Summary & Objective
+
+While Node.js provides excellent orchestration and CLI bridging for Claude Code, executing complex or untrusted regular expressions directly in native runtimes poses two critical challenges: Catastrophic Backtracking (DoS vulnerabilities) and Flavor Syntax Discrepancies.
+urdt-core-rs acts as the underlying execution bedrock. It provides:
+1. Linear-Time Evaluation: A fallback matching runner that eliminates catastrophic backtracking.
+2. Abstract Syntax Tree (AST) Parser: A universal parser that breaks down any regular expression string into a standardized JSON AST.
+3. Syntax Transpiler: A component that automatically translates lookarounds, conditional groups, and flag properties between dialects (e.g., converting a PCRE2 pattern into a valid JavaScript V8 pattern where mathematically possible).
+
+2. Shared Boundary Architecture
+
+The Rust engine integrates into the primary Node.js runtime via high-performance binary boundaries:
+[ Node.js Core Orchestrator ]
+           │
+           ├── (Data Serialization: JSON / Uint8Array)
+           ▼
+┌────────────────────────────────────────────────────────┐
+│ urdt-core-rs (Rust Engine Subsystem)                  │
+│                                                        │
+│  ┌─────────────────┐   ┌─────────────────┐             │
+│  │  Universal AST  │   │ Dialect Wrapper │             │
+│  │     Parser      │   │  & Transpiler   │             │
+│  └────────┬────────┘   └────────┬────────┘             │
+│           │                     │                      │
+│           ▼                     ▼                      │
+│  ┌─────────────────────────────────────────┐           │
+│  │ Safe Matcher Matrix (regex / regex-syntax)│         │
+│  └─────────────────────────────────────────┘           │
+└────────────────────────────────────────────────────────┘
+
+3. Technical Specifications & Dependencies
+
+
+3.1 Cargo Configuration (Cargo.toml)
+
+toml
+[package]
+name = "urdt-core-rs"
+version = "1.0.0"
+edition = "2021"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# High-speed, guaranteed linear-time matching engine
+regex = "1.10" 
+# Core regex parsing mechanics to extract AST structure
+regex-syntax = "0.8" 
+# High-performance serialization bridging to Node.js
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# Explicit WebAssembly bindings for the cloud orchestrator
+wasm-bindgen = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+Use code with caution.
+
+4. Subsystem Components & Implementation Requirements
+
+
+4.1 The Universal AST Parser
+
+The Rust subsystem must ingest a raw string pattern and emit a uniform structure representing the compiled tokens. This allows Claude Code to instantly diagnose unclosed groups or invalid sets.
+rust
+use serde::{Serialize, Deserialize};
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(tag = "type", content = "value")]
+pub enum RegexToken {
+    Literal(char),
+    Class(Vec<String>),
+    Quantifier {
+        min: u32,
+        max: Option<u32>,
+        greedy: bool,
+        inner: Box<RegexToken>,
+    },
+    CaptureGroup {
+        index: u32,
+        name: Option<String>,
+        inner: Box<RegexToken>,
+    },
+    Assertion(String), // ^, $, \b, \B
+}
+Use code with caution.
+
+4.2 Cross-Flavor Transpilation Layer
+
+Because different engines use different syntax for identical logical operations, the Rust crate exposes a transpile function to normalize incoming patterns before they reach hostile runtimes:
+rust
+pub fn transpile_pattern(pattern: &str, from_flavor: &str, to_flavor: &str) -> Result<String, String> {
+    // 1. Parse into a generic structure using regex-syntax
+    // 2. Identify incompatible elements (e.g., Named groups: Python (?P<name>) vs JavaScript (?<name>))
+    // 3. Rewrite string buffer to match target language expectations
+    unimplemented!()
+}
+Use code with caution.
+
+5. Performance, Memory, and Safety Guarantees
+
+• Zero-Panic Guarantee: The Rust subsystem must never call panic!, unwrap(), or expect() on user-supplied regular expressions. All failures must be safely bubbled up as a Result::Err string to prevent crashing the Node.js execution worker.
+• Deterministic Resource Consumption: To protect the cloud deployment runner, the Rust compilation step enforces a strict memory heap allocation cap (e.g., maximum size limit of 10MB for the tracking state matrix) during pattern execution.
+• WASM Binary Target Size: To preserve rapid distribution over npm and fast startup speeds inside Claude Code, the production .wasm binary must be processed through wasm-opt -Oz to keep the file asset size strictly under 1.5MB.
+
+6. Bridge Integration Interfaces
+
+The following exposed function maps directly to the TypeScript bindings inside the Node.js Orchestrator:
+rust
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn compile_and_validate(pattern: &str, flavor: &str) -> JsValue {
+    // Native Rust parsing mechanics executed here
+    // Returns structural AST data and linting warnings directly back to Node.js
+    unimplemented!()
+}
+Use code with caution.
+Would you like to generate the wasm-pack build script configuration to link these two specifications together, write the Rust AST parsing function loop, or design the TypeScript declaration layer that binds to this Rust binary?
