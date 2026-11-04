@@ -5,8 +5,23 @@
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+mod matcher;
 mod parse;
 mod transpile;
+
+/// Run `pattern` against `target` with JavaScript-style `flags` (i, m, s, x).
+/// Returns { flavor, isValid, matches: [{ value, index, groups }], truncated, error? }.
+/// `metrics` is added by the Node.js wrapper, which owns the clock.
+#[wasm_bindgen]
+pub fn match_pattern(pattern: &str, flags: &str, target: &str) -> String {
+    let outcome = matcher::match_all(pattern, flags, target);
+    to_json(json!({
+        "isValid": outcome.is_valid,
+        "matches": outcome.matches,
+        "truncated": outcome.truncated,
+        "error": outcome.error,
+    }))
+}
 
 fn to_json(value: Value) -> String {
     value.to_string()
