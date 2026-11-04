@@ -14,7 +14,8 @@ const JAVA = process.env.URDT_JAVA ?? 'java';
 const RUBY = process.env.URDT_RUBY ?? 'ruby';
 const GO_BIN = path.join(ENGINE_DIR, 'go', 'urdt-go');
 const JAVA_CLASSES = path.join(ENGINE_DIR, 'java', 'out');
-const PCRE2_BIN = path.join(ENGINE_DIR, 'pcre2', 'target', 'release', 'urdt-pcre2');
+// PCRE2 is WebAssembly run by Node itself (engines/pcre2/run-wasi.mjs).
+const PCRE2_RUNNER = path.join(ENGINE_DIR, 'pcre2', 'run-wasi.mjs');
 const DOTNET_DLL = path.join(ENGINE_DIR, 'dotnet', 'bin', 'urdt-dotnet.dll');
 
 // The Rust engine is compiled into the WASM core, so it runs in-process.
@@ -38,7 +39,8 @@ const ENGINES = {
   java: (req) => runHelper({ flavor: 'java', command: JAVA, args: ['-cp', JAVA_CLASSES, 'UrdtMatch'], ...req }),
   ruby: (req) => runHelper({ flavor: 'ruby', command: RUBY, args: [path.join(ENGINE_DIR, 'ruby', 'urdt_match.rb')], ...req }),
   go: (req) => runHelper({ flavor: 'go', command: GO_BIN, args: [], ...req }),
-  pcre2: (req) => runHelper({ flavor: 'pcre2', command: PCRE2_BIN, args: [], ...req }),
+  // --no-warnings: node:wasi announces itself as experimental on stderr.
+  pcre2: (req) => runHelper({ flavor: 'pcre2', command: process.execPath, args: ['--no-warnings', PCRE2_RUNNER], ...req }),
   perl: (req) => runHelper({
     flavor: 'perl',
     command: PERL,

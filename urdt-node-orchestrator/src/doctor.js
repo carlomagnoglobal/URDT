@@ -12,8 +12,17 @@ const CHECKS = {
   javascript: { version: () => `Node.js ${process.version}` },
   rust: { version: () => 'bundled in the WASM core' },
   pcre2: {
-    artifact: ['pcre2', 'target', 'release', 'urdt-pcre2'],
-    build: 'run `urdt build-engines` (needs Rust and the PCRE2 library)',
+    artifact: ['pcre2', 'urdt-pcre2.wasm'],
+    // The helper names its PCRE2 version in its first line.
+    command: [process.execPath, ['--no-warnings', path.join(ENGINE_DIR, 'pcre2', 'run-wasi.mjs')]],
+    versionFrom: (line) => {
+      try {
+        return `${JSON.parse(line).version} (WebAssembly)`;
+      } catch {
+        return null;
+      }
+    },
+    build: 'run `urdt build-engines` (needs Rust, clang and the WASI C library)',
   },
   perl: { command: [env.URDT_PERL ?? 'perl', ['-e', 'print "Perl $^V"']], install: 'install Perl 5' },
   python: { command: [env.URDT_PYTHON ?? 'python3', ['--version']], install: 'install Python 3' },
@@ -44,12 +53,14 @@ function commandVersion([command, args]) {
 export async function doctor() {
   const entries = await Promise.all(FLAVORS.map(async (flavor) => {
     const check = CHECKS[flavor];
-    const version = check.version ? check.version() : check.command ? commandVersion(check.command) : null;
+    if (check.artifact && !existsSync(path.join(ENGINE_DIR, ...check.artifact))) {
+      const version = check.versionFrom ? null : check.command ? commandVersion(check.command) : null;
+      return { flavor, status: 'not built', version, detail: 'the engine helper has not been built', fix: check.build };
+    }
+    const raw = check.version ? check.version() : check.command ? commandVersion(check.command) : null;
+    const version = check.versionFrom && raw !== null ? check.versionFrom(raw) : raw;
     if (check.command && version === null) {
       return { flavor, status: 'missing', version: null, detail: `${check.command[0]} was not found`, fix: check.install };
-    }
-    if (check.artifact && !existsSync(path.join(ENGINE_DIR, ...check.artifact))) {
-      return { flavor, status: 'not built', version, detail: 'the engine helper has not been built', fix: check.build };
     }
     const r = await runEngine(flavor, { pattern: 'a', target: 'ba', timeoutMs: 2_000 });
     if (r.isValid && r.matches.length === 1 && r.matches[0].index === 1) {

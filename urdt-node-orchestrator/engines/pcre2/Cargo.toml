@@ -4,6 +4,7 @@ version = "1.0.0"
 edition = "2021"
 
 [dependencies]
-pcre2 = "0.2"
+# No JIT: it generates native code, which cannot run inside WebAssembly.
+pcre2 = { version = "0.2", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
