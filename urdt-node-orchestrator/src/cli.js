@@ -15,22 +15,28 @@ program
   .option('-f, --flags <flags>', 'flags: i, m, s, x (subset supported per flavor)', '')
   .option('-F, --flavor <flavor>', `${FLAVORS.join(' | ')} | all`, 'javascript')
   .option('-s, --source <flavor>', 'flavor the pattern is written in (used with --flavor all)', 'javascript')
-  .option('--validate', 'check the pattern without matching: validity, AST, features and warnings');
+  .option('--validate', 'check the pattern without matching: validity, AST, features and warnings')
+  .option('--timeout <ms>', 'match time budget per flavor, in milliseconds', (v) => Number.parseInt(v, 10), 200);
 
 program.parse();
 const opts = program.opts();
 
+if (!Number.isInteger(opts.timeout) || opts.timeout <= 0) {
+  program.error('error: --timeout must be a positive whole number of milliseconds');
+}
 if (!opts.validate && opts.target === undefined) {
   program.error("error: required option '-t, --target <text>' not specified (or pass --validate)");
 }
 
 const all = opts.flavor === 'all';
-const { pattern, flags, source, target } = opts;
+const { pattern, flags, source, target, timeout: timeoutMs } = opts;
 let output;
 if (opts.validate) {
   output = all ? await validateAllFlavors({ pattern, source, flags }) : await validatePattern(opts.flavor, { pattern, flags });
 } else {
-  output = all ? await runAllFlavors({ pattern, source, flags, target }) : await runEngine(opts.flavor, { pattern, flags, target });
+  output = all
+    ? await runAllFlavors({ pattern, source, flags, target, timeoutMs })
+    : await runEngine(opts.flavor, { pattern, flags, target, timeoutMs });
 }
 
 console.log(JSON.stringify(output, null, 2));

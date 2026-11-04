@@ -1,8 +1,8 @@
 // JavaScript engine: Node's own RegExp (V8), run in a worker thread so a
-// runaway pattern can be stopped after JS_TIMEOUT_MS.
+// runaway pattern can be stopped after MATCH_TIMEOUT_MS.
 import { Worker } from 'node:worker_threads';
 import { performance } from 'node:perf_hooks';
-import { MAX_MATCHES, JS_TIMEOUT_MS, checkFlags, failure, unifiedResult } from './common.js';
+import { MAX_MATCHES, MATCH_TIMEOUT_MS, checkFlags, failure, timeoutFailure, unifiedResult } from './common.js';
 
 const WORKER_SOURCE = `
 (function run() {
@@ -29,7 +29,7 @@ parentPort.postMessage({ isValid: true, error: null, matches, truncated });
 })();
 `;
 
-export function runJavaScript(pattern, flags, target, { timeoutMs = JS_TIMEOUT_MS } = {}) {
+export function runJavaScript(pattern, flags, target, { timeoutMs = MATCH_TIMEOUT_MS } = {}) {
   const flagError = checkFlags('javascript', flags);
   if (flagError) return Promise.resolve(failure('javascript', flagError));
 
@@ -45,7 +45,7 @@ export function runJavaScript(pattern, flags, target, { timeoutMs = JS_TIMEOUT_M
     const elapsed = () => performance.now() - started;
     const timer = setTimeout(() => {
       worker.terminate();
-      resolve(failure('javascript', `execution exceeded ${timeoutMs}ms (possible catastrophic backtracking)`, 0, elapsed()));
+      resolve(timeoutFailure('javascript', timeoutMs, elapsed()));
     }, timeoutMs);
 
     worker.once('message', (body) => {

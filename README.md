@@ -12,7 +12,7 @@ node urdt-node-orchestrator/src/cli.js -p '(?<y>\d{4})-(?<m>\d{2})' -t 'Released
 
 | Flavor | Engine | Runs as | Flags | Notes |
 |---|---|---|---|---|
-| `javascript` | V8 `RegExp` | worker thread | `i m s` | No extended mode. Stopped after 200 ms |
+| `javascript` | V8 `RegExp` | worker thread | `i m s` | No extended mode |
 | `pcre2` | libpcre2 (UTF + Unicode properties) | Rust helper | `i m s x` | |
 | `perl` | Perl 5 | Perl helper | `i m s x` | Supports `\K` |
 | `python` | `re` | Python helper | `i m s x` | Named groups are `(?P<name>…)` |
@@ -36,8 +36,8 @@ CLI / API  ──►  Node.js orchestrator (urdt-node-orchestrator)
                    │
                    ├─ urdt-core-rs (Rust → WASM): AST parser, transpiler, rust engine
                    │
-                   └─ engine helpers (engines/*): one JSON request on stdin,
-                      one JSON reply on stdout, killed at the deadline
+                   └─ engine helpers (engines/*): persistent processes, one JSON
+                      line per request and per reply, killed if they overrun
 ```
 
 - **Write once, run everywhere.** With `--flavor all`, the pattern is
@@ -46,8 +46,32 @@ CLI / API  ──►  Node.js orchestrator (urdt-node-orchestrator)
   pattern is reported as `skipped`, with the reason. URDT does not guess.
 - **Consensus.** Multi-flavor runs report whether the flavors agree on
   validity and on matches.
-- **Safety.** Results are capped at 10,000 matches (flagged `truncated`). The
-  Rust core never panics on user input, and limits compiled patterns to 10 MB.
+- **Safety.** Every match has a 200 ms budget (see below). Results are capped
+  at 10,000 matches (flagged `truncated`). The Rust core never panics on user
+  input, and limits compiled patterns to 10 MB.
+
+## Time limits
+
+Every backtracking engine is stopped once a match exceeds its budget, 200 ms by
+default (`--timeout <ms>`, or `timeoutMs` in the API). A stopped match returns
+`isValid: false` and `timedOut: true`. PCRE2 reports its own `match limit
+exceeded` error instead, which usually comes first.
+
+| Flavor | Stopped by | Process after a stop |
+|---|---|---|
+| `javascript` | worker thread terminated | new worker per call |
+| `pcre2` | PCRE2's built-in match limit | keeps running |
+| `.NET` | `matchTimeout` | keeps running |
+| `java` | input wrapper that checks the deadline | keeps running |
+| `ruby` | `Regexp` `timeout:` | keeps running |
+| `perl`, `python` | watchdog kill (their engines can't be interrupted) | restarted on the next call |
+| `go`, `rust` | not needed: linear time | — |
+
+Helpers start once and are reused. Startup has its own budget and never counts
+against the match budget. A warm helper typically answers in a few
+milliseconds. On `(a+)+\1$` against 30 `a`s, every backtracking engine
+stopped within about 185–250 ms in testing. The watchdog allows 50 ms past the
+budget before it kills a helper.
 
 ## Result shape
 
@@ -164,6 +188,7 @@ node src/cli.js -p '(?P<w>ab)(?P=w)' -t 'xababx' -F all -s python
 | `-F, --flavor` | A flavor name, or `all` (default `javascript`) |
 | `-s, --source` | Flavor the pattern is written in, used with `all` (default `javascript`) |
 | `--validate` | Check the pattern without matching; `--target` is then not needed |
+| `--timeout` | Match time budget per flavor, in milliseconds (default `200`) |
 
 ### JavaScript API
 
@@ -203,8 +228,11 @@ CI runs `setup.sh` on every pull request (`.github/workflows/ci.yml`).
 - **The translator handles a subset of syntax.** It covers named groups,
   named backreferences, and the constructs JavaScript cannot express. Other
   differences run as written and show up as disagreements.
-- **The 200 ms limit applies to JavaScript only.** Helper flavors have a 5 s
-  budget that includes process startup.
+- **A Perl or Python timeout costs a restart.** Their engines can't be
+  interrupted, so the watchdog kills the helper and the next call starts a
+  fresh one, which takes about 30 ms.
+- **Rust has no time limit.** It runs in-process and in linear time, so only
+  the input size bounds it.
 - **Error positions are approximate for some flavors.** `error.index` is 0
   for JavaScript, Perl, Ruby, Go and Rust.
 

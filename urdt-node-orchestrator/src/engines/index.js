@@ -2,7 +2,7 @@
 // "Universal" here means write a pattern once in its source flavor and run it
 // everywhere, translating syntax with the Rust transpiler where it has a meaning.
 import path from 'node:path';
-import { ENGINE_DIR, FLAVORS, checkFlags, failure } from './common.js';
+import { ENGINE_DIR, FLAVORS, MATCH_TIMEOUT_MS, checkFlags, failure } from './common.js';
 import { runJavaScript } from './javascript.js';
 import { runHelper } from './subprocess.js';
 import { transpile_pattern, match_pattern, analyze_pattern } from '../../native/urdt-wasm/urdt_core_rs.js';
@@ -33,7 +33,7 @@ function runRust({ pattern, flags, target }) {
 }
 
 const ENGINES = {
-  javascript: ({ pattern, flags, target }) => runJavaScript(pattern, flags, target),
+  javascript: ({ pattern, flags, target, timeoutMs }) => runJavaScript(pattern, flags, target, { timeoutMs }),
   rust: runRust,
   java: (req) => runHelper({ flavor: 'java', command: JAVA, args: ['-cp', JAVA_CLASSES, 'UrdtMatch'], ...req }),
   ruby: (req) => runHelper({ flavor: 'ruby', command: RUBY, args: [path.join(ENGINE_DIR, 'ruby', 'urdt_match.rb')], ...req }),
@@ -55,23 +55,27 @@ const ENGINES = {
 };
 
 /** Run `pattern`, written in `flavor`'s own syntax, against `target`. */
-export function runEngine(flavor, { pattern, flags = '', target }) {
+/**
+ * `timeoutMs` (default 200) is the match budget; it applies to every backtracking
+ * engine. Rust and Go are linear-time, so they cannot run away.
+ */
+export function runEngine(flavor, { pattern, flags = '', target, timeoutMs = MATCH_TIMEOUT_MS }) {
   if (!FLAVORS.includes(flavor)) {
     return Promise.resolve(failure(flavor, `unknown flavor '${flavor}'; expected one of ${FLAVORS.join(', ')}`));
   }
   const flagError = checkFlags(flavor, flags);
   if (flagError) return Promise.resolve(failure(flavor, flagError));
-  return ENGINES[flavor]({ pattern, flags, target });
+  return ENGINES[flavor]({ pattern, flags, target, timeoutMs });
 }
 
 /**
  * Translate `pattern` from `source` into every flavor and run them all.
  * Flavors the pattern cannot be translated into are reported as skipped, not guessed.
  */
-export async function runAllFlavors({ pattern, source, flags = '', target }) {
+export async function runAllFlavors({ pattern, source, flags = '', target, timeoutMs = MATCH_TIMEOUT_MS }) {
   const results = await Promise.all(planTranslations(pattern, source).map(async (plan) => {
     if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
-    const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags, target });
+    const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags, target, timeoutMs });
     return { ...result, pattern: plan.pattern };
   }));
 

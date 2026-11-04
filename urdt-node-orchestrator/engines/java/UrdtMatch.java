@@ -1,10 +1,20 @@
-// Java (java.util.regex) engine for URDT.
-// Reads one JSON request on stdin, writes one JSON reply on stdout.
-// Protocol: {"pattern","flags","target"} -> {"isValid","error","matches","truncated"}
+// Java (java.util.regex) engine for URDT, run as a persistent helper.
+//
+// Protocol: writes {"ready":true} once started, then reads one JSON request per
+// line on stdin and writes one JSON reply per line on stdout:
+//   {"pattern","flags","target","timeoutMs"} -> {"isValid","error","matches","truncated"}
 // Requires Java 20+ for Pattern.namedGroups(). Indexes are UTF-16, as in Java strings.
+//
+// java.util.regex has no timeout, so the matcher reads its input through
+// DeadlineCharSequence, which throws once the deadline passes. A runaway match
+// fails cleanly and this process keeps running.
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -16,11 +26,30 @@ public final class UrdtMatch {
     private static final int MAX_MATCHES = 10_000;
 
     public static void main(String[] args) throws IOException {
-        String input = new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
-        Map<String, String> request = parseFlatObject(input);
+        PrintStream out = new PrintStream(System.out, false, StandardCharsets.UTF_8);
+        BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+        out.print("{\"ready\":true}\n");
+        out.flush();
+        String line;
+        while ((line = in.readLine()) != null) {
+            if (line.isBlank()) continue;
+            String reply;
+            try {
+                reply = handle(parseFlatObject(line));
+            } catch (RuntimeException e) {
+                reply = invalid("helper error: " + e, 0, false);
+            }
+            out.print(reply);
+            out.print('\n');
+            out.flush();
+        }
+    }
+
+    private static String handle(Map<String, String> request) {
         String pattern = request.getOrDefault("pattern", "");
         String flags = request.getOrDefault("flags", "");
         String target = request.getOrDefault("target", "");
+        long timeoutMs = parseTimeout(request.get("timeoutMs"));
 
         int bits = 0;
         for (char flag : flags.toCharArray()) {
@@ -37,52 +66,117 @@ public final class UrdtMatch {
         try {
             compiled = Pattern.compile(pattern, bits);
         } catch (PatternSyntaxException e) {
-            int index = Math.max(e.getIndex(), 0);
-            System.out.println("{\"isValid\":false,\"error\":{\"message\":" + quote(e.getDescription())
-                    + ",\"index\":" + index + "},\"matches\":[],\"truncated\":false}");
-            return;
+            return invalid(e.getDescription(), Math.max(e.getIndex(), 0), false);
         }
 
         List<String> names = new ArrayList<>(new TreeMap<>(compiled.namedGroups()).keySet());
-        Matcher matcher = compiled.matcher(target);
+        Matcher matcher = compiled.matcher(new DeadlineCharSequence(target, System.nanoTime() + timeoutMs * 1_000_000L));
         StringBuilder matches = new StringBuilder();
         int count = 0;
         boolean truncated = false;
-        while (matcher.find()) {
-            if (count == MAX_MATCHES) {
-                truncated = true;
-                break;
+        try {
+            while (matcher.find()) {
+                if (count == MAX_MATCHES) {
+                    truncated = true;
+                    break;
+                }
+                if (count > 0) matches.append(',');
+                matches.append("{\"value\":").append(quote(matcher.group()))
+                        .append(",\"index\":").append(matcher.start())
+                        .append(",\"groups\":{");
+                for (int i = 0; i < names.size(); i++) {
+                    String name = names.get(i);
+                    if (i > 0) matches.append(',');
+                    String value = matcher.group(name);
+                    matches.append(quote(name)).append(':').append(value == null ? "null" : quote(value));
+                }
+                matches.append("}}");
+                count++;
             }
-            if (count > 0) matches.append(',');
-            matches.append("{\"value\":").append(quote(matcher.group()))
-                    .append(",\"index\":").append(matcher.start())
-                    .append(",\"groups\":{");
-            for (int i = 0; i < names.size(); i++) {
-                String name = names.get(i);
-                if (i > 0) matches.append(',');
-                String value = matcher.group(name);
-                matches.append(quote(name)).append(':').append(value == null ? "null" : quote(value));
-            }
-            matches.append("}}");
-            count++;
+        } catch (DeadlineExceeded e) {
+            return invalid("execution exceeded " + timeoutMs + "ms (possible catastrophic backtracking)", 0, true);
         }
-        System.out.println("{\"isValid\":true,\"error\":null,\"matches\":[" + matches + "],\"truncated\":" + truncated + "}");
+        return "{\"isValid\":true,\"error\":null,\"matches\":[" + matches + "],\"truncated\":" + truncated + "}";
     }
 
-    // Reads a flat JSON object whose values are all strings (the only shape this protocol sends).
+    private static long parseTimeout(String raw) {
+        try {
+            long value = raw == null ? 200 : Long.parseLong(raw.trim());
+            return value > 0 ? value : 200;
+        } catch (NumberFormatException e) {
+            return 200;
+        }
+    }
+
+    private static String invalid(String message, int index, boolean timedOut) {
+        return "{\"isValid\":false,\"error\":{\"message\":" + quote(message) + ",\"index\":" + index
+                + "},\"matches\":[],\"truncated\":false,\"timedOut\":" + timedOut + "}";
+    }
+
+    /** Thrown from charAt once the deadline passes, unwinding the matcher. */
+    private static final class DeadlineExceeded extends RuntimeException {
+        DeadlineExceeded() {
+            super(null, null, false, false);
+        }
+    }
+
+    /** The target text, read through a deadline check. */
+    private static final class DeadlineCharSequence implements CharSequence {
+        private final String text;
+        private final long deadlineNanos;
+        private int reads;
+
+        DeadlineCharSequence(String text, long deadlineNanos) {
+            this.text = text;
+            this.deadlineNanos = deadlineNanos;
+        }
+
+        @Override
+        public char charAt(int index) {
+            // Checking the clock every 4096 reads keeps the overhead negligible.
+            if ((++reads & 0xFFF) == 0 && System.nanoTime() > deadlineNanos) {
+                throw new DeadlineExceeded();
+            }
+            return text.charAt(index);
+        }
+
+        @Override
+        public int length() {
+            return text.length();
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            return text.subSequence(start, end);
+        }
+
+        @Override
+        public String toString() {
+            return text;
+        }
+    }
+
+    // Reads a flat JSON object whose values are strings or numbers (the only shapes this protocol sends).
     private static Map<String, String> parseFlatObject(String json) {
-        Map<String, String> out = new java.util.HashMap<>();
+        Map<String, String> out = new HashMap<>();
         int i = json.indexOf('{') + 1;
         while (i > 0 && i < json.length()) {
             int keyStart = json.indexOf('"', i);
             if (keyStart < 0) break;
             int[] key = readString(json, keyStart);
             String name = json.substring(keyStart + 1, key[0]);
-            int colon = json.indexOf(':', key[1]);
-            int valueStart = json.indexOf('"', colon + 1);
-            int[] value = readString(json, valueStart);
-            out.put(name, unescape(json.substring(valueStart + 1, value[0])));
-            i = value[1];
+            int pos = json.indexOf(':', key[1]) + 1;
+            while (pos < json.length() && Character.isWhitespace(json.charAt(pos))) pos++;
+            if (pos < json.length() && json.charAt(pos) == '"') {
+                int[] value = readString(json, pos);
+                out.put(name, unescape(json.substring(pos + 1, value[0])));
+                i = value[1];
+            } else {
+                int end = pos;
+                while (end < json.length() && json.charAt(end) != ',' && json.charAt(end) != '}') end++;
+                out.put(name, json.substring(pos, end).trim());
+                i = end;
+            }
         }
         return out;
     }
