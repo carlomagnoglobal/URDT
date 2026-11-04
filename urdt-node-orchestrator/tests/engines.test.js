@@ -115,3 +115,17 @@ test('Rust, Java, Ruby and Go match the same text as the older flavors', async (
     assert.equal(r.matches[0].groups.y, '2024', flavor);
   }
 });
+
+test('JavaScript engine works when Node runs with --input-type=module', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const script = `
+    import { runJavaScript } from './src/engines/javascript.js';
+    const r = await runJavaScript('\\\\d+', '', 'a1');
+    console.log(JSON.stringify(r));`;
+  const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: new URL('..', import.meta.url),
+    encoding: 'utf8',
+  }));
+  assert.equal(out.isValid, true, out.error?.message);
+  assert.deepEqual(out.matches.map((m) => m.value), ['1']);
+});

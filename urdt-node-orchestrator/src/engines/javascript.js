@@ -37,6 +37,9 @@ export function runJavaScript(pattern, flags, target, { timeoutMs = JS_TIMEOUT_M
   return new Promise((resolve) => {
     const worker = new Worker(WORKER_SOURCE, {
       eval: true,
+      // Don't inherit flags such as --input-type=module, which would parse
+      // this CommonJS source as an ES module and break `require`.
+      execArgv: [],
       workerData: { pattern, flags, target, max: MAX_MATCHES },
     });
     const elapsed = () => performance.now() - started;
