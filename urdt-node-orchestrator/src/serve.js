@@ -2,6 +2,7 @@
 // flavor side by side. Plain node:http, no dependencies.
 //
 //   GET  /             the page (src/playground/index.html)
+//   GET  /snippets.js  the code-snippet module the page imports (src/snippets.js)
 //   GET  /api/flavors  flavors and the flags each one supports
 //   POST /api/request  a JSON request, or an array of them (see request.js)
 //
@@ -16,6 +17,7 @@ import { FLAVORS, FLAG_SUPPORT, MATCH_TIMEOUT_MS } from './engines/common.js';
 import { handleRequests } from './request.js';
 
 const PAGE = new URL('./playground/index.html', import.meta.url);
+const SNIPPETS = new URL('./snippets.js', import.meta.url);
 const MAX_BODY = 1_000_000; // bytes
 const MAX_BATCH = 32; // requests per POST
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -64,6 +66,9 @@ export function createPlaygroundHandler({ allowedHosts = LOCAL_HOSTS } = {}) {
         const csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'";
         res.setHeader('content-security-policy', csp);
         return send(res, 200, await readFile(PAGE, 'utf8'), 'text/html; charset=utf-8');
+      }
+      if (req.method === 'GET' && pathname === '/snippets.js') {
+        return send(res, 200, await readFile(SNIPPETS, 'utf8'), 'text/javascript; charset=utf-8');
       }
       if (req.method === 'GET' && pathname === '/api/flavors') {
         const flags = Object.fromEntries(Object.entries(FLAG_SUPPORT).map(([flavor, set]) => [flavor, [...set]]));

@@ -21,6 +21,10 @@ the syntax of the flavor you write in, and every flavor updates as you type:
   position. A flavor that can't express the pattern says why.
 - **Explain tab:** a plain-language breakdown. Hover a part to mark it in the
   pattern.
+- **Copy as code:** each flavor's card copies a ready-to-paste snippet in its
+  language, with the translated pattern, its flags and the string escaping
+  done right. Languages: JavaScript, PHP (PCRE2), Perl, Python, C#, Java, Ruby,
+  Go, Rust, `grep -E` (POSIX), C++ and Swift (ICU).
 - **Shareable:** the address bar keeps the pattern, flags and text.
 
 ![The URDT playground: one PCRE2 pattern run on every flavor](docs/playground.png)
@@ -465,7 +469,7 @@ From code, use `handleRequest` / `handleRequests` in `src/request.js`.
 ### JavaScript API
 
 ```js
-import { runEngine, runAllFlavors, validatePattern, translatePattern } from '@urdt/core';
+import { runEngine, runAllFlavors, validatePattern, translatePattern, codeSnippet } from '@urdt/core';
 
 const one = await runEngine('java', { pattern: '\\d+', flags: '', target: 'a1 b22' });
 const all = await runAllFlavors({ pattern: '(?<y>\\d{4})', source: 'javascript', target: 'in 2024' });
@@ -473,7 +477,19 @@ console.log(all.consensus); // { ranFlavors, skippedFlavors, agreeOnValidity, ag
 
 const check = await validatePattern('go', { pattern: '(?<=a)b' });
 console.log(check.isValid, check.warnings[0].message); // false 'lookbehind (?<=…) is not supported by go'
+
+const t = translatePattern('(?<y>\\d{4})', 'pcre2', 'python');
+console.log(codeSnippet('python', t.pattern, t.flags).code);
+// import re
+//
+// regex = re.compile(r"(?P<y>\d{4})")
+// matches = [m.group(0) for m in regex.finditer(text)]
 ```
+
+`codeSnippet(flavor, pattern, flags)` writes the snippets the playground copies.
+`tests/snippets.test.js` runs them in each language installed (all but C#,
+Rust and Swift on CI) on patterns full of quotes, slashes and `$`, and checks
+they find exactly what URDT's engine for that flavor finds.
 
 The WASM core can also be used on its own:
 

@@ -38,6 +38,13 @@ test('serves the playground page with a strict content security policy', async (
   assert.match(res.body, /<title>URDT Playground<\/title>/);
 });
 
+test('serves the snippet module the page imports', async () => {
+  const res = await call('/snippets.js');
+  assert.equal(res.status, 200);
+  assert.match(res.headers['content-type'], /^text\/javascript/);
+  assert.match(res.body, /export function codeSnippet/);
+});
+
 test('lists the flavors and the flags each supports, as plain arrays', async () => {
   const res = await call('/api/flavors');
   const info = JSON.parse(res.body);
