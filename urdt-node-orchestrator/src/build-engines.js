@@ -3,7 +3,7 @@
 // Ruby) need no build, and JavaScript and Rust ship ready to run. The npm
 // package also ships PCRE2 prebuilt (urdt-pcre2.wasm), so users rarely need it.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { ENGINE_DIR } from './engines/common.js';
 
@@ -15,35 +15,58 @@ const WASI_HEADERS = [
   '/opt/wasi-sdk/share/wasi-sysroot/include',
 ].filter(Boolean);
 
+// An archiver that can index WebAssembly objects. Ubuntu's llvm package puts
+// llvm-ar on PATH; versioned packages leave it as llvm-ar-<N> or under
+// /usr/lib/llvm-<N>/bin.
+function llvmArchiver() {
+  const versioned = (() => {
+    try {
+      return readdirSync('/usr/lib')
+        .filter((name) => /^llvm-\d+$/.test(name))
+        .sort((a, b) => Number(b.slice(5)) - Number(a.slice(5)))
+        .flatMap((name) => [`llvm-ar-${name.slice(5)}`, path.join('/usr/lib', name, 'bin', 'llvm-ar')]);
+    } catch {
+      return [];
+    }
+  })();
+  const candidates = process.env.URDT_LLVM_AR ? [process.env.URDT_LLVM_AR] : ['llvm-ar', ...versioned];
+  return candidates.find((tool) => {
+    const probe = spawnSync(tool, ['--version'], { encoding: 'utf8' });
+    return !probe.error && probe.status === 0;
+  });
+}
+
 function pcre2WasmToolchain() {
   const headers = WASI_HEADERS.find((dir) => existsSync(path.join(dir, 'stdio.h')));
   const targets = spawnSync('rustup', ['target', 'list', '--installed'], { encoding: 'utf8' });
   const hasTarget = !targets.error && targets.stdout.split('\n').includes('wasm32-wasip1');
   const clang = spawnSync('clang', ['--version'], { encoding: 'utf8' });
+  const archiver = llvmArchiver();
   const missing = [
     !hasTarget && 'the Rust wasm32-wasip1 target (rustup target add wasm32-wasip1)',
     (clang.error || clang.status !== 0) && 'clang',
+    !archiver && 'llvm-ar (the llvm package, or set URDT_LLVM_AR)',
     !headers && 'WASI C headers (the wasi-libc package)',
   ].filter(Boolean);
-  return { headers, missing };
+  return { headers, archiver, missing };
 }
 
 const STEPS = [
   {
     flavor: 'pcre2',
     tool: ['cargo', ['--version']],
-    needs: 'Rust (cargo), the wasm32-wasip1 target, clang and the WASI C library',
+    needs: 'Rust (cargo), the wasm32-wasip1 target, clang, llvm-ar and the WASI C library',
     cwd: 'pcre2',
     // The PCRE2 sources bundled in pcre2-sys, compiled to WebAssembly. Its build
     // script turns the JIT on for every target, so -USUPPORT_JIT turns it off
     // again: the JIT emits native code, which cannot run inside WebAssembly.
     prepare: () => {
-      const { headers, missing } = pcre2WasmToolchain();
+      const { headers, archiver, missing } = pcre2WasmToolchain();
       if (missing.length) return { skip: `needs ${missing.join(', ')}` };
       return {
         env: {
           CC_wasm32_wasip1: 'clang',
-          AR_wasm32_wasip1: process.env.URDT_LLVM_AR ?? 'llvm-ar',
+          AR_wasm32_wasip1: archiver,
           CFLAGS_wasm32_wasip1: `--target=wasm32-wasi -isystem ${headers} -USUPPORT_JIT`,
           PCRE2_SYS_STATIC: '1',
         },
