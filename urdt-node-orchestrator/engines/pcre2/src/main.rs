@@ -1,7 +1,7 @@
 //! PCRE2 engine for URDT, run as a persistent helper.
 //!
 //! Built for WebAssembly (wasm32-wasip1) with the PCRE2 sources bundled in the
-//! pcre2-sys crate, and run by Node through WASI (run-wasi.mjs). So every
+//! pcre2-sys crate, and run by Node through WASI (engines/run-wasi.mjs). So every
 //! machine runs the same PCRE2 version, and nothing needs installing but Node.
 //!
 //! Protocol: writes {"ready":true} once started, then reads one JSON request

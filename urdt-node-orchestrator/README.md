@@ -6,14 +6,14 @@ engines: JavaScript, PCRE2, Perl, Python, .NET, Java, Ruby, Go and Rust.
 ```bash
 npm install @urdt/core
 npx urdt doctor          # which flavors are ready here, and how to fix the rest
-npx urdt build-engines   # build the .NET, Java and Go helpers
+npx urdt build-engines   # build the .NET and Java helpers
 ```
 
-JavaScript, Rust and PCRE2 work right away, with nothing but Node. Rust and
-PCRE2 (10.45, the same on every machine) are bundled WebAssembly. Python, Perl
-and Ruby need their runtime installed. .NET, Java and Go need their helper
-built once with `urdt build-engines`, which uses whichever toolchains the
-machine has.
+JavaScript, Rust, PCRE2 and Go work right away, with nothing but Node. Rust,
+PCRE2 (10.45) and Go (1.24) are bundled WebAssembly, the same on every
+machine. Python, Perl and Ruby need their runtime installed. .NET and Java
+need their helper built once with `urdt build-engines`, which uses whichever
+toolchains the machine has.
 
 ```js
 import { runEngine, runAllFlavors, translatePattern, explainPattern, renderExplanation } from '@urdt/core';

@@ -8,13 +8,12 @@ import { runEngine } from './engines/index.js';
 import { stopHelpers } from './engines/subprocess.js';
 
 const env = process.env;
-const CHECKS = {
-  javascript: { version: () => `Node.js ${process.version}` },
-  rust: { version: () => 'bundled in the WASM core' },
-  pcre2: {
-    artifact: ['pcre2', 'urdt-pcre2.wasm'],
-    // The helper names its PCRE2 version in its first line.
-    command: [process.execPath, ['--no-warnings', path.join(ENGINE_DIR, 'pcre2', 'run-wasi.mjs')]],
+
+// A WebAssembly helper run by Node. It names its engine version in its first line.
+function wasmHelper(artifact, needs) {
+  return {
+    artifact,
+    command: [process.execPath, ['--no-warnings', path.join(ENGINE_DIR, 'run-wasi.mjs'), path.join(ENGINE_DIR, ...artifact)]],
     versionFrom: (line) => {
       try {
         return `${JSON.parse(line).version} (WebAssembly)`;
@@ -22,8 +21,13 @@ const CHECKS = {
         return null;
       }
     },
-    build: 'run `urdt build-engines` (needs Rust, clang and the WASI C library)',
-  },
+    build: `run \`urdt build-engines\` (needs ${needs})`,
+  };
+}
+const CHECKS = {
+  javascript: { version: () => `Node.js ${process.version}` },
+  rust: { version: () => 'bundled in the WASM core' },
+  pcre2: wasmHelper(['pcre2', 'urdt-pcre2.wasm'], 'Rust, clang, llvm-ar and the WASI C library'),
   perl: { command: [env.URDT_PERL ?? 'perl', ['-e', 'print "Perl $^V"']], install: 'install Perl 5' },
   python: { command: [env.URDT_PYTHON ?? 'python3', ['--version']], install: 'install Python 3' },
   '.NET': {
@@ -39,7 +43,7 @@ const CHECKS = {
     build: 'run `urdt build-engines` (needs JDK 20 or newer)',
   },
   ruby: { command: [env.URDT_RUBY ?? 'ruby', ['--version']], install: 'install Ruby 3.2 or newer' },
-  go: { artifact: ['go', 'urdt-go'], build: 'run `urdt build-engines` (needs Go 1.22 or newer)' },
+  go: wasmHelper(['go', 'urdt-go.wasm'], 'Go 1.22 or newer'),
 };
 
 function commandVersion([command, args]) {

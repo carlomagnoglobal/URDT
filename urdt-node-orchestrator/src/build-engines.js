@@ -1,7 +1,8 @@
 // Builds the engine helpers that need compiling (PCRE2, .NET, Java, Go) with
 // whatever toolchains this machine has. The interpreted helpers (Python, Perl,
 // Ruby) need no build, and JavaScript and Rust ship ready to run. The npm
-// package also ships PCRE2 prebuilt (urdt-pcre2.wasm), so users rarely need it.
+// package also ships PCRE2 and Go prebuilt as WebAssembly (urdt-pcre2.wasm,
+// urdt-go.wasm), so users rarely need those two.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -97,8 +98,14 @@ const STEPS = [
     flavor: 'go',
     tool: ['go', ['version']],
     needs: 'Go 1.22 or newer',
+    minimum: (version) => {
+      const [, major, minor] = version.match(/go(\d+)\.(\d+)/) ?? [];
+      return Number(major) > 1 || (Number(major) === 1 && Number(minor) >= 22);
+    },
     cwd: 'go',
-    run: ['go', ['build', '-o', 'urdt-go', '.']],
+    // WebAssembly (WASI), run by Node like PCRE2. -s -w drops debug info.
+    prepare: () => ({ env: { GOOS: 'wasip1', GOARCH: 'wasm' } }),
+    run: ['go', ['build', '-trimpath', '-ldflags=-s -w', '-o', 'urdt-go.wasm', '.']],
   },
 ];
 

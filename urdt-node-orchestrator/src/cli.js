@@ -5,7 +5,7 @@
 //   node src/cli.js --request request.json     (or --request - to read stdin)
 //   node src/cli.js -p '(?<y>\d{4})' -F python --explain
 //   node src/cli.js doctor [--json]          which flavors are ready, and how to fix the rest
-//   node src/cli.js build-engines [--strict] build the PCRE2, .NET, Java and Go helpers
+//   node src/cli.js build-engines [--strict] [--only pcre2,go]  build the PCRE2, .NET, Java and Go helpers
 import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
 import { FLAVORS } from './engines/common.js';
@@ -22,7 +22,10 @@ if (subcommand === 'doctor') {
   process.exit(entries.every((e) => e.status === 'ready') ? 0 : 1);
 }
 if (subcommand === 'build-engines') {
-  const results = buildEngines();
+  // --only pcre2,go rebuilds just those helpers.
+  const at = rest.indexOf('--only');
+  const only = at >= 0 ? (rest[at + 1] ?? '').split(',').filter(Boolean) : undefined;
+  const results = buildEngines({ only });
   const ok = results.every((r) => r.status === 'built') || (!rest.includes('--strict') && !results.some((r) => r.status === 'failed'));
   process.exit(ok ? 0 : 1);
 }
