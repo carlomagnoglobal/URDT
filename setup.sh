@@ -80,11 +80,15 @@ if ! command -v wasm-opt &> /dev/null; then
     npm install -g binaryen@118
 fi
 
-# --- Step 5b: Engine toolchains (PCRE2 headers, .NET SDK) ---
-if ! dpkg -s libpcre2-dev &> /dev/null; then
-    info "Installing PCRE2 development headers..."
-    sudo apt-get update -y && sudo apt-get install -y libpcre2-dev
+# --- Step 5b: Engine toolchains (WASI for PCRE2, .NET SDK) ---
+# PCRE2 is compiled to WebAssembly from the sources bundled in pcre2-sys, so
+# every machine runs the same version. That needs clang, the WASI C library
+# and the Rust wasm32-wasip1 target.
+if ! dpkg -s wasi-libc libclang-rt-dev-wasm32 &> /dev/null || ! command -v clang &> /dev/null; then
+    info "Installing the WASI C toolchain (clang, wasi-libc)..."
+    sudo apt-get update -y && sudo apt-get install -y clang lld wasi-libc libclang-rt-dev-wasm32
 fi
+rustup target add wasm32-wasip1
 if ! command -v dotnet &> /dev/null; then
     info "Installing .NET SDK 8 from Microsoft's package repository..."
     # shellcheck disable=SC1091

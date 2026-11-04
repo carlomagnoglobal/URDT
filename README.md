@@ -13,7 +13,7 @@ node urdt-node-orchestrator/src/cli.js -p '(?<y>\d{4})-(?<m>\d{2})' -t 'Released
 | Flavor | Engine | Runs as | Flags | Notes |
 |---|---|---|---|---|
 | `javascript` | V8 `RegExp` | worker thread | `i m s` | No extended mode |
-| `pcre2` | libpcre2 (UTF + Unicode properties) | Rust helper | `i m s x` | |
+| `pcre2` | PCRE2 10.45 (UTF + Unicode properties) | WebAssembly, run by Node | `i m s x` | Same version on every machine |
 | `perl` | Perl 5 | Perl helper | `i m s x` | Supports `\K` |
 | `python` | `re` | Python helper | `i m s x` | Named groups are `(?P<name>…)` |
 | `.NET` | `System.Text.RegularExpressions` (.NET 8) | C# helper | `i m s x` | |
@@ -56,12 +56,13 @@ Every backtracking engine is stopped once a match exceeds its budget, 200 ms by
 default (`--timeout <ms>`, or `timeoutMs` in the API). A stopped match returns
 `isValid: false` and `timedOut: true`. PCRE2 may instead report its own
 `match limit exceeded` error. Its limit counts steps, not time, so whether it
-fires before the watchdog depends on how fast the machine is.
+fires before the watchdog depends on how fast the machine is. Running as
+WebAssembly, the watchdog usually comes first.
 
 | Flavor | Stopped by | Process after a stop |
 |---|---|---|
 | `javascript` | worker thread terminated | new worker per call |
-| `pcre2` | PCRE2's built-in match limit, or the watchdog on slower machines | keeps running (restarted if the watchdog fired) |
+| `pcre2` | the watchdog, or PCRE2's built-in match limit on fast machines | restarted on the next call (about 50 ms) if the watchdog fired |
 | `.NET` | `matchTimeout` | keeps running |
 | `java` | input wrapper that checks the deadline | keeps running |
 | `ruby` | `Regexp` `timeout:` | keeps running |
@@ -298,26 +299,34 @@ UTF-16 units:
 ```
 
 It needs Ubuntu or Debian with `sudo`. It provides: Node 20+, Rust with
-`wasm-pack` and `wasm-opt`, PCRE2 headers, .NET 8 SDK, Java 21, Go, Ruby,
-Perl and Python 3.
+`wasm-pack` and `wasm-opt`, the WASI C toolchain (clang, `wasi-libc`, the
+Rust `wasm32-wasip1` target) for building PCRE2, .NET 8 SDK, Java 21, Go,
+Ruby, Perl and Python 3.
+
+PCRE2 is compiled to WebAssembly from the sources bundled in the `pcre2`
+crate, and Node runs it through its built-in WASI. Every machine runs the same
+PCRE2 (10.45), instead of whatever version the system has. That matters: the
+system's 10.42 and the bundled 10.45 match differently. For example,
+`\p{Lu}+` with `i` matches all of `aÉb` in 10.43 and later, but only `É`
+before that.
 
 ### As an npm package
 
 `urdt-node-orchestrator` is the `@urdt/core` package. It ships the built WASM
-core, the engine helpers' sources and TypeScript declarations. It does not
-ship build outputs.
+core, PCRE2 prebuilt as WebAssembly, the other engine helpers' sources and
+TypeScript declarations.
 
 ```bash
 npm install @urdt/core     # or: npm pack in urdt-node-orchestrator, then install the .tgz
 npx urdt doctor            # which flavors are ready, and how to fix the rest
-npx urdt build-engines     # build the PCRE2, .NET, Java and Go helpers
+npx urdt build-engines     # build the .NET, Java and Go helpers
 ```
 
 | Flavors | What they need |
 |---|---|
-| JavaScript, Rust | nothing (Rust runs in the bundled WASM core) |
+| JavaScript, Rust, PCRE2 | nothing but Node: Rust and PCRE2 are bundled WebAssembly |
 | Python, Perl, Ruby | their runtime (Python 3, Perl 5, Ruby 3.2+) |
-| PCRE2, .NET, Java, Go | a one-time `urdt build-engines`, with their toolchain installed |
+| .NET, Java, Go | a one-time `urdt build-engines`, with their toolchain installed |
 
 `urdt doctor` checks each flavor by running a real match on it:
 
@@ -355,7 +364,7 @@ node src/cli.js -p '(?P<w>ab)(?P=w)' -t 'xababx' -F all -s python
 | `--verbose` | Also print the breakdown to stderr; stdout stays JSON |
 | `--timeout` | Match time budget per flavor, in milliseconds (default `200`) |
 | `doctor [--json]` | Subcommand: which flavors are ready here, and how to fix the rest |
-| `build-engines [--strict]` | Subcommand: build the PCRE2, .NET, Java and Go helpers |
+| `build-engines [--strict]` | Subcommand: build the .NET, Java and Go helpers (and PCRE2, which also ships prebuilt) |
 | `--request <file>` | Read a JSON request, or an array of them, from a file (`-` for stdin) |
 
 ### JSON requests

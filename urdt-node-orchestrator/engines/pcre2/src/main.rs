@@ -1,5 +1,9 @@
 //! PCRE2 engine for URDT, run as a persistent helper.
 //!
+//! Built for WebAssembly (wasm32-wasip1) with the PCRE2 sources bundled in the
+//! pcre2-sys crate, and run by Node through WASI (run-wasi.mjs). So every
+//! machine runs the same PCRE2 version, and nothing needs installing but Node.
+//!
 //! Protocol: writes {"ready":true} once started, then reads one JSON request
 //! per line on stdin and writes one JSON reply per line on stdout:
 //!   {"pattern","flags","target","timeoutMs"} -> {"isValid","error","matches","truncated"}
@@ -94,7 +98,8 @@ fn main() {
         out.flush()
     };
 
-    if emit(json!({"ready": true})).is_err() {
+    let (major, minor) = pcre2::version();
+    if emit(json!({"ready": true, "version": format!("PCRE2 {major}.{minor}")})).is_err() {
         return;
     }
     for line in io::stdin().lock().lines() {

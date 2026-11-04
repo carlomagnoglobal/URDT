@@ -1,5 +1,5 @@
-// Runs before `npm pack` / `npm publish`. The package ships the built WASM core,
-// so refuse to pack without it.
+// Runs before `npm pack` / `npm publish`. The package ships the built WASM core
+// and the prebuilt PCRE2 engine, so refuse to pack without them.
 //
 // wasm-pack writes a .gitignore containing "*" into its output folder, and npm
 // honors nested .gitignore files even for paths listed in "files", which would
@@ -10,9 +10,10 @@ import { existsSync, writeFileSync } from 'node:fs';
 
 const dir = new URL('../native/urdt-wasm/', import.meta.url);
 const required = ['urdt_core_rs.js', 'urdt_core_rs_bg.wasm', 'package.json'];
-const missing = required.filter((f) => !existsSync(new URL(f, dir)));
+const missing = required.filter((f) => !existsSync(new URL(f, dir))).map((f) => `native/urdt-wasm/${f}`);
+if (!existsSync(new URL('../engines/pcre2/urdt-pcre2.wasm', import.meta.url))) missing.push('engines/pcre2/urdt-pcre2.wasm');
 if (missing.length) {
-  console.error(`Cannot pack: the WASM core is not built (missing ${missing.join(', ')}). Run ../setup.sh first.`);
+  console.error(`Cannot pack: missing ${missing.join(', ')}. Run ../setup.sh (or urdt build-engines) first.`);
   process.exit(1);
 }
 writeFileSync(new URL('.npmignore', dir), '# Written by scripts/prepack.js so npm packs the WASM core (see there).\n');

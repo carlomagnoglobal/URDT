@@ -1,17 +1,59 @@
 // Builds the engine helpers that need compiling (PCRE2, .NET, Java, Go) with
 // whatever toolchains this machine has. The interpreted helpers (Python, Perl,
-// Ruby) need no build, and JavaScript and Rust ship ready to run.
+// Ruby) need no build, and JavaScript and Rust ship ready to run. The npm
+// package also ships PCRE2 prebuilt (urdt-pcre2.wasm), so users rarely need it.
 import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { ENGINE_DIR } from './engines/common.js';
+
+// WASI C headers: Debian/Ubuntu's wasi-libc package, or a wasi-sdk sysroot.
+const WASI_HEADERS = [
+  process.env.URDT_WASI_INCLUDE,
+  '/usr/include/wasm32-wasi',
+  '/usr/share/wasi-sysroot/include',
+  '/opt/wasi-sdk/share/wasi-sysroot/include',
+].filter(Boolean);
+
+function pcre2WasmToolchain() {
+  const headers = WASI_HEADERS.find((dir) => existsSync(path.join(dir, 'stdio.h')));
+  const targets = spawnSync('rustup', ['target', 'list', '--installed'], { encoding: 'utf8' });
+  const hasTarget = !targets.error && targets.stdout.split('\n').includes('wasm32-wasip1');
+  const clang = spawnSync('clang', ['--version'], { encoding: 'utf8' });
+  const missing = [
+    !hasTarget && 'the Rust wasm32-wasip1 target (rustup target add wasm32-wasip1)',
+    (clang.error || clang.status !== 0) && 'clang',
+    !headers && 'WASI C headers (the wasi-libc package)',
+  ].filter(Boolean);
+  return { headers, missing };
+}
 
 const STEPS = [
   {
     flavor: 'pcre2',
     tool: ['cargo', ['--version']],
-    needs: 'Rust (cargo) and the PCRE2 library',
+    needs: 'Rust (cargo), the wasm32-wasip1 target, clang and the WASI C library',
     cwd: 'pcre2',
-    run: ['cargo', ['build', '--release']],
+    // The PCRE2 sources bundled in pcre2-sys, compiled to WebAssembly. Its build
+    // script turns the JIT on for every target, so -USUPPORT_JIT turns it off
+    // again: the JIT emits native code, which cannot run inside WebAssembly.
+    prepare: () => {
+      const { headers, missing } = pcre2WasmToolchain();
+      if (missing.length) return { skip: `needs ${missing.join(', ')}` };
+      return {
+        env: {
+          CC_wasm32_wasip1: 'clang',
+          AR_wasm32_wasip1: process.env.URDT_LLVM_AR ?? 'llvm-ar',
+          CFLAGS_wasm32_wasip1: `--target=wasm32-wasi -isystem ${headers} -USUPPORT_JIT`,
+          PCRE2_SYS_STATIC: '1',
+        },
+      };
+    },
+    run: ['cargo', ['build', '--release', '--target', 'wasm32-wasip1']],
+    finish: (dir) => copyFileSync(
+      path.join(dir, 'target', 'wasm32-wasip1', 'release', 'urdt-pcre2.wasm'),
+      path.join(dir, 'urdt-pcre2.wasm'),
+    ),
   },
   {
     flavor: '.NET',
@@ -59,13 +101,32 @@ export function buildEngines({ only, log = (line) => console.error(line) } = {})
       results.push({ flavor: step.flavor, status: 'skipped', detail });
       continue;
     }
+    const prepared = step.prepare ? step.prepare() : {};
+    if (prepared.skip) {
+      log(`skip   ${step.flavor}: ${prepared.skip}`);
+      results.push({ flavor: step.flavor, status: 'skipped', detail: prepared.skip });
+      continue;
+    }
     log(`build  ${step.flavor} with ${version}`);
     const [command, args] = step.run;
-    const r = spawnSync(command, args, { cwd: path.join(ENGINE_DIR, step.cwd), encoding: 'utf8', timeout: 600_000 });
+    const cwd = path.join(ENGINE_DIR, step.cwd);
+    const r = spawnSync(command, args, {
+      cwd,
+      encoding: 'utf8',
+      timeout: 600_000,
+      env: { ...process.env, ...prepared.env },
+    });
     if (r.error || r.status !== 0) {
       const tail = `${r.stdout ?? ''}\n${r.stderr ?? ''}`.trim().split('\n').slice(-8).join('\n');
       log(`FAILED ${step.flavor}:\n${tail || r.error?.message}`);
       results.push({ flavor: step.flavor, status: 'failed', detail: tail || String(r.error?.message) });
+      continue;
+    }
+    try {
+      step.finish?.(cwd);
+    } catch (err) {
+      log(`FAILED ${step.flavor}: ${err.message}`);
+      results.push({ flavor: step.flavor, status: 'failed', detail: err.message });
       continue;
     }
     results.push({ flavor: step.flavor, status: 'built', detail: version });

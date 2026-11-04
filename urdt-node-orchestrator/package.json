@@ -43,6 +43,8 @@
     "native/urdt-wasm/urdt_core_rs.d.ts",
     "native/urdt-wasm/urdt_core_rs_bg.wasm",
     "native/urdt-wasm/urdt_core_rs_bg.wasm.d.ts",
+    "engines/pcre2/run-wasi.mjs",
+    "engines/pcre2/urdt-pcre2.wasm",
     "engines/python/urdt_match.py",
     "engines/perl/urdt_match.pl",
     "engines/ruby/urdt_match.rb",
@@ -50,10 +52,7 @@
     "engines/go/main.go",
     "engines/java/UrdtMatch.java",
     "engines/dotnet/Program.cs",
-    "engines/dotnet/urdt-dotnet.csproj",
-    "engines/pcre2/Cargo.toml",
-    "engines/pcre2/Cargo.lock",
-    "engines/pcre2/src/main.rs"
+    "engines/dotnet/urdt-dotnet.csproj"
   ],
   "engines": {
     "node": ">=20"
