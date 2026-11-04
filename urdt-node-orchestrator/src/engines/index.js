@@ -17,6 +17,7 @@ const JAVA_CLASSES = path.join(ENGINE_DIR, 'java', 'out');
 // --no-warnings: node:wasi announces itself as experimental on stderr.
 const wasi = (...file) => ['--no-warnings', path.join(ENGINE_DIR, 'run-wasi.mjs'), path.join(ENGINE_DIR, ...file)];
 const DOTNET_DLL = path.join(ENGINE_DIR, 'dotnet', 'bin', 'urdt-dotnet.dll');
+const CPP_BIN = path.join(ENGINE_DIR, 'cpp', 'urdt-cpp');
 
 // The Rust engine is compiled into the WASM core, so it runs in-process.
 function runRust({ pattern, flags, target }) {
@@ -54,6 +55,7 @@ const ENGINES = {
     ...req,
   }),
   '.NET': (req) => runHelper({ flavor: '.NET', command: 'dotnet', args: [DOTNET_DLL], ...req }),
+  cpp: (req) => runHelper({ flavor: 'cpp', command: CPP_BIN, args: [], ...req }),
 };
 
 /** Run `pattern`, written in `flavor`'s own syntax, against `target`. */

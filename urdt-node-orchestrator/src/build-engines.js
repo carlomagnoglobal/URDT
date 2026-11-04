@@ -1,4 +1,4 @@
-// Builds the engine helpers that need compiling (PCRE2, .NET, Java, Go) with
+// Builds the engine helpers that need compiling (PCRE2, POSIX, .NET, Java, C++, Go) with
 // whatever toolchains this machine has. The interpreted helpers (Python, Perl,
 // Ruby) need no build, and JavaScript and Rust ship ready to run. The npm
 // package also ships PCRE2, Go and POSIX prebuilt as WebAssembly (urdt-pcre2.wasm,
@@ -111,6 +111,15 @@ const STEPS = [
     minimum: (version) => Number.parseInt(version.match(/javac (\d+)/)?.[1] ?? '0', 10) >= 20,
     cwd: '.',
     run: ['javac', ['-d', 'java/out', 'java/UrdtMatch.java']],
+  },
+  {
+    flavor: 'cpp',
+    tool: ['g++', ['--version']],
+    // std::regex::multiline arrived in GCC 11.
+    needs: 'g++ 11 or newer',
+    minimum: (version) => Number.parseInt(version.match(/(\d+)\.\d+\.\d+/)?.[1] ?? '0', 10) >= 11,
+    cwd: 'cpp',
+    run: ['g++', ['-std=c++17', '-O2', '-pthread', '-o', 'urdt-cpp', 'urdt_match.cpp']],
   },
   {
     flavor: 'go',

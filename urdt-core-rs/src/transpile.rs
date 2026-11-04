@@ -16,7 +16,8 @@ use crate::syntax::{self, Node, Token};
 
 /// Flavors the engine knows about.
 /// `posix` is POSIX ERE (regcomp with REG_EXTENDED), as musl implements it.
-pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET", "java", "ruby", "go", "rust", "posix"];
+/// `cpp` is C++ std::regex with the ECMAScript grammar, as libstdc++ implements it.
+pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET", "java", "ruby", "go", "rust", "posix", "cpp"];
 
 pub fn check_flavor(flavor: &str) -> Result<(), String> {
     if FLAVORS.contains(&flavor) {
@@ -95,6 +96,8 @@ pub fn translate(pattern: &str, from: &str, to: &str, flags: &str) -> Result<Tra
         } else if flag == 's' && tgt.newline_flag_restricts {
             // The dot is written out to keep its meaning (see Emitter::dot).
             out.rewrites.push(format!("s flag dropped: {to} has none; its . matches newlines unless m"));
+        } else if flag == 's' {
+            out.rewrites.push(format!("s flag dropped: {to} has none, so . is written to match line breaks"));
         } else if flag == 'x' {
             out.rewrites.push(format!("x flag dropped: {to} has none, and the translated pattern does not need it"));
         } else {
@@ -385,6 +388,28 @@ impl Emitter<'_> {
         self.from == "posix"
     }
 
+    /// The target has no named groups (posix, cpp): names are written as plain
+    /// groups, and `group_names` records which number each name became.
+    fn names_by_number(&self) -> bool {
+        !self.supports(Feature::NamedGroupAngle) && !self.supports(Feature::NamedGroupPython)
+    }
+
+    /// The number a named group gets in a target without names: its position
+    /// among the groups that still capture there.
+    fn named_group_number(&self, name: &str) -> Result<u32, String> {
+        let drops_plain = self.src.named_groups_disable_numbered && self.has_named_groups();
+        let mut number = 0;
+        for (_, group) in &self.groups {
+            if group.is_some() || !drops_plain {
+                number += 1;
+            }
+            if group.as_deref() == Some(name) {
+                return Ok(number);
+            }
+        }
+        Err(format!("\\k<{name}> refers to a group that does not exist"))
+    }
+
     /// The characters `.` does not match, as `sem`'s flavor runs it now.
     fn dot_excludes(&self, sem: &Semantics, runs_with_s: bool) -> &'static str {
         if sem.newline_flag_restricts {
@@ -503,6 +528,20 @@ impl Emitter<'_> {
                     }
                     self.out.group_names.push(if open == "(?:" { None } else { name.clone() });
                     "(".to_string()
+                } else if self.names_by_number() {
+                    if open == "(?:" {
+                        open
+                    } else {
+                        if let Some(name) = name {
+                            let number = self.out.group_names.len() + 1;
+                            self.rewrite(format!(
+                                "named group '{name}' written as group {number}: {} has no names, and URDT reports it as '{name}'",
+                                self.to
+                            ));
+                        }
+                        self.out.group_names.push(name.clone());
+                        "(".to_string()
+                    }
                 } else {
                     open
                 };
@@ -596,7 +635,7 @@ impl Emitter<'_> {
 
     fn dot(&mut self) -> Result<String, String> {
         let source = self.dot_excludes(self.src, self.mode.dotall);
-        let target = self.dot_excludes(self.tgt, self.mode.dotall && !self.target_is_posix());
+        let target = self.dot_excludes(self.tgt, self.mode.dotall && self.tgt.runtime_flags.contains('s'));
         if source == target {
             return Ok(".".to_string());
         }
@@ -791,8 +830,8 @@ impl Emitter<'_> {
     }
 
     fn named_group_open(&self, name: &str) -> Result<String, String> {
-        if self.target_is_posix() {
-            return Ok(format!("(?<{name}>")); // replaced by "(" with a warning
+        if self.names_by_number() {
+            return Ok(format!("(?<{name}>")); // replaced by "(" with a rewrite note
         }
         if self.supports(Feature::NamedGroupAngle) {
             Ok(format!("(?<{name}>"))
@@ -815,6 +854,10 @@ impl Emitter<'_> {
                     Ok(format!("\\k<{name}>"))
                 } else if self.supports(Feature::PythonNamedBackreference) {
                     Ok(format!("(?P={name})"))
+                } else if self.names_by_number() && self.supports(Feature::Backreference) {
+                    let number = self.named_group_number(name)?;
+                    self.rewrite(format!("\\k<{name}> written as \\{number}: {} has no named groups", self.to));
+                    Ok(format!("\\{number}"))
                 } else {
                     Err(self.unsupported(Feature::NamedBackreference))
                 }
@@ -926,6 +969,10 @@ impl Emitter<'_> {
         }
         if self.to == "javascript" {
             return Err("JavaScript has no inline flags; pass them as runtime flags instead".to_string());
+        }
+        let needed = if scoped { Feature::ScopedFlags } else { Feature::InlineFlags };
+        if !self.supports(needed) {
+            return Err(format!("{} has no inline flags; pass them as runtime flags instead", self.to));
         }
         if self.to == "go" && (on.contains('x') || off.contains('x')) {
             return Err("Go has no x (extended) mode".to_string());
@@ -1139,6 +1186,16 @@ impl Emitter<'_> {
         }
         let digits = matches!(name, "digit" | "xdigit");
         let source_unicode = self.src.posix_unicode && !(digits && self.src.posix_digit_ascii);
+        if name == "space" && self.src.space != self.tgt.space {
+            if !source_unicode {
+                // POSIX's [:space:] in the C locale: the six ASCII whitespace characters.
+                self.rewrite(format!("[:space:] spelled out as ASCII whitespace, as in {}", self.from));
+                return Ok("\t\n\u{B}\u{C}\r ".chars().map(Piece::Char).collect());
+            }
+            // Unicode [:space:] sets differ between engines (and need not match the
+            // flavor's \s: Ruby's \s is ASCII, its [:space:] is not).
+            self.warn(format!("[:space:] matches different whitespace in {} and posix", self.from));
+        }
         if source_unicode || digits || name == "space" || name == "punct" || name == "cntrl" || name == "blank" {
             if source_unicode && digits {
                 self.warn(format!("[:{name}:] covers Unicode digits in {} but only ASCII in posix", self.from));
@@ -1275,7 +1332,13 @@ impl Emitter<'_> {
         let digits = matches!(name, "digit" | "xdigit");
         let covers_unicode = |s: &Semantics| s.posix_unicode && !(digits && s.posix_digit_ascii);
         let same_meaning = self.supports(Feature::PosixClass) && covers_unicode(self.src) == covers_unicode(self.tgt);
-        if same_meaning {
+        // [:space:] is each flavor's own whitespace set, like \s.
+        if name == "space" && covers_unicode(self.src) && self.src.space != self.tgt.space {
+            self.warn(format!("[:space:] matches different whitespace in {} and {}; no exact translation", self.from, self.to));
+            if self.supports(Feature::PosixClass) {
+                return Ok(item.to_string());
+            }
+        } else if same_meaning {
             return Ok(item.to_string());
         }
         if name.starts_with('^') {
@@ -1368,6 +1431,9 @@ mod tests {
         assert_eq!(t("a+?", "posix", "pcre2"), "(?:a+)?");
         assert!(translate("\\bx", "posix", "pcre2", "").is_err());
         assert!(translate("(a)\\1", "posix", "pcre2", "").is_err());
+        // [:space:] is each flavor's own whitespace set: musl's is not PCRE2's.
+        assert!(tr("[[:space:]]", "posix", "pcre2", "").warnings.iter().any(|w| w.contains("whitespace")));
+        assert_eq!(t("[[:space:]]", "go", "posix"), "[\t\n\u{B}\u{C}\r ]");
     }
 
     #[test]
@@ -1378,6 +1444,24 @@ mod tests {
         // One greedy quantifier already finds the longest match.
         assert!(tr("ab*c", "pcre2", "posix", "").warnings.is_empty());
         assert!(tr("(?<y>\\d{4})-\\d{2}x+", "javascript", "posix", "").warnings.iter().all(|w| !w.contains("longest")));
+    }
+
+    #[test]
+    fn cpp_keeps_names_by_number_and_writes_out_what_it_lacks() {
+        // No named groups: plain groups, recorded by name; \k<name> becomes \N.
+        let out = tr("(?<w>ab)(?:x)(c)\\k<w>", "pcre2", "cpp", "");
+        assert_eq!(out.pattern, "(ab)(?:x)(c)\\1");
+        assert_eq!(out.group_names, [Some("w".to_string()), None]);
+        assert_eq!(t("(?P<w>ab)(?P=w)", "python", "cpp"), "(ab)\\1");
+        // No s flag: the dot is written to match line breaks.
+        let dotall = tr("a.b", "pcre2", "cpp", "s");
+        assert_eq!((dotall.pattern.as_str(), dotall.flags.as_str()), ("a[\\s\\S]b", ""));
+        // No inline flags, lookbehind or possessive quantifiers.
+        for p in ["(?i)a", "a(?i:b)", "(?<=a)b", "a++"] {
+            assert!(translate(p, "pcre2", "cpp", "").is_err(), "{p}");
+        }
+        // Other targets report no group names.
+        assert!(tr("(?<w>a)", "pcre2", "java", "").group_names.is_empty());
     }
 
     #[test]

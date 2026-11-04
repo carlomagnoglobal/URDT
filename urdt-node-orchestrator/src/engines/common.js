@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-export const FLAVORS = Object.freeze(['javascript', 'pcre2', 'perl', 'python', '.NET', 'java', 'ruby', 'go', 'rust', 'posix']);
+export const FLAVORS = Object.freeze(['javascript', 'pcre2', 'perl', 'python', '.NET', 'java', 'ruby', 'go', 'rust', 'posix', 'cpp']);
 
 // Canonical flags are i (ignore case), m (multiline), s (dot matches newline), x (extended).
 // JavaScript has no extended mode, so x is rejected for it rather than silently ignored.
@@ -21,6 +21,8 @@ export const FLAG_SUPPORT = Object.freeze({
   // POSIX ERE (regcomp): i is REG_ICASE, m is REG_NEWLINE. Without m, . matches
   // a newline too, so there is no s; and there is no x.
   posix: new Set(['i', 'm']),
+  // C++ std::regex (ECMAScript grammar): icase and multiline only.
+  cpp: new Set(['i', 'm']),
 });
 
 export const MAX_MATCHES = 10_000;

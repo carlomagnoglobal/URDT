@@ -1,6 +1,6 @@
 # URDT — Universal Regex Designer & Tester
 
-Write a regular expression once and test it on the real engines of ten
+Write a regular expression once and test it on the real engines of eleven
 flavors. URDT runs each pattern natively, returns one result shape for every
 flavor, and reports where the flavors disagree.
 
@@ -43,6 +43,7 @@ change the port.
 | `go` | RE2 (`regexp`, Go 1.24) | WebAssembly, run by Node | `i m s` | Linear time. No backreferences, lookarounds or `x` |
 | `rust` | `regex` crate | WASM, in-process | `i m s x` | Linear time. No backreferences or lookarounds |
 | `posix` | POSIX ERE: `regcomp` with `REG_EXTENDED` (musl) | WebAssembly, run by Node | `i m` | Leftmost-longest. `m` is `REG_NEWLINE`; no `s` or `x` |
+| `cpp` | C++ `std::regex`, ECMAScript grammar (libstdc++) | C++ helper (g++) | `i m` | No lookbehind, named groups, `s` or inline flags |
 
 `posix` is the regex of `grep -E`, `sed -E`, `awk` and Bash's `=~`. It runs on
 musl's engine (from wasi-libc), so it behaves the same on every machine. It
@@ -61,6 +62,14 @@ Translating into `posix` writes only portable POSIX ERE (`[[:digit:]]`, not
 `\d`), so the result also works with GNU and BSD tools. POSIX has no named
 groups: URDT keeps track of which numbered group each name became, and reports
 groups by name as usual.
+
+`cpp` is `std::wregex` from libstdc++, the C++ standard library that GCC
+uses, matching text as characters in a UTF-8 locale. Its ECMAScript grammar is
+close to JavaScript's, with differences of its own: `\w` and `[[:alpha:]]`
+cover Unicode while `\d` does not, `\s` is glibc's whitespace set, and under
+`m` lines end at `\n` and `\r` only. It has no named groups either, so names are
+kept by number as for `posix`. Other C++ libraries (libc++, MSVC) implement
+`std::regex` differently; `urdt doctor` names the one in use.
 
 Flags are canonical letters: `i` ignore case, `m` multiline anchors, `s` dot
 matches newline, `x` extended (whitespace and comments). A flag a flavor cannot
@@ -110,6 +119,7 @@ WebAssembly, the watchdog usually comes first.
 | `go` | the watchdog, only on very long texts: linear time, but as WebAssembly about 35 ms per 100,000 characters | restarted on the next call |
 | `rust` | not needed: linear time | — |
 | `posix` | not needed in practice: musl's engine does not backtrack | restarted on the next call if the watchdog fires |
+| `cpp` | watchdog kill (`std::regex` has no time limit) | restarted on the next call |
 
 Helpers start once and are reused. Startup has its own budget and never counts
 against the match budget. A warm helper typically answers in a few
@@ -151,7 +161,7 @@ pattern. `indexSource` says where it came from:
 | `indexSource` | Meaning | Flavors |
 |---|---|---|
 | `engine` | The flavor's own engine reported it. PCRE2's byte offsets and Python's code-point offsets are converted to UTF-16, and Perl's is read from its `<-- HERE` marker | `pcre2`, `perl`, `python`, `.NET`, `java`, `rust` |
-| `core` | The engine gives no position, so URDT's universal parser supplies one | `javascript`, `ruby`, `go`, `posix` |
+| `core` | The engine gives no position, so URDT's universal parser supplies one | `javascript`, `ruby`, `go`, `posix`, `cpp` |
 | `none` | Not a place in the pattern (a timeout, an unsupported flag, a helper failure); `index` is 0 | any |
 
 Engines disagree about *where* an error is. For `ab(cd`, Python and Rust
@@ -181,41 +191,42 @@ pattern on that flavor's real engine (`tests/feature-probes.js`), and
 accepts the syntax but reads it differently. For example, JavaScript reads
 `\A` as a literal `A`.
 
-| Feature | `javascript` | `pcre2` | `perl` | `python` | `.NET` | `java` | `ruby` | `go` | `rust` | `posix` |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `assertion_conditional` | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| `atomic_group` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| `backreference` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ⚠️ |
-| `comment_group` | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| `conditional` | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| `continue_anchor` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ⚠️ |
-| `end_of_text` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ |
-| `end_of_text_before_newline` | ⚠️ | ✅ | ✅ | ⚠️ | ✅ | ✅ | ✅ | ❌ | ❌ | ⚠️ |
-| `horizontal_space` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ✅ | ⚠️ | ❌ | ❌ | ⚠️ |
-| `inline_flags` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| `keep_out` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ⚠️ |
-| `linebreak` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ |
-| `lookahead` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| `lookbehind` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| `named_backreference` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
-| `named_group_angle` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| `named_group_python` | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ |
-| `named_group_quote` | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| `oniguruma_subroutine` | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ⚠️ |
-| `posix_class` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ✅ | ✅ | ✅ | ✅ |
-| `possessive_quantifier` | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ⚠️ |
-| `python_named_backreference` | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| `quote_meta` | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | ✅ | ⚠️ | ✅ | ❌ | ⚠️ |
-| `recursion` | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| `relative_backreference` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
-| `ruby_relative_backreference` | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ⚠️ |
-| `scoped_flags` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| `start_of_text` | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ |
-| `unicode_property` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| `vertical_space` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| Feature | `javascript` | `pcre2` | `perl` | `python` | `.NET` | `java` | `ruby` | `go` | `rust` | `posix` | `cpp` |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `assertion_conditional` | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `atomic_group` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `backreference` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ✅ |
+| `comment_group` | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `conditional` | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `continue_anchor` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ⚠️ |
+| `end_of_text` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ | ⚠️ |
+| `end_of_text_before_newline` | ⚠️ | ✅ | ✅ | ⚠️ | ✅ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ⚠️ |
+| `horizontal_space` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ✅ | ⚠️ | ❌ | ❌ | ⚠️ | ⚠️ |
+| `inline_flags` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| `keep_out` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ⚠️ | ⚠️ |
+| `linebreak` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ⚠️ |
+| `lookahead` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ |
+| `lookbehind` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `named_backreference` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `named_group_angle` | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| `named_group_python` | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ |
+| `named_group_quote` | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| `oniguruma_subroutine` | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ⚠️ | ⚠️ |
+| `posix_class` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `possessive_quantifier` | ❌ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ⚠️ | ⚠️ |
+| `python_named_backreference` | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `quote_meta` | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | ✅ | ⚠️ | ✅ | ❌ | ⚠️ | ⚠️ |
+| `recursion` | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `relative_backreference` | ⚠️ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ |
+| `ruby_relative_backreference` | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ⚠️ | ⚠️ |
+| `scoped_flags` | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| `start_of_text` | ⚠️ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ | ⚠️ |
+| `unicode_property` | ⚠️ | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| `vertical_space` | ⚠️ | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 
 Measured on Node 22, PCRE2 10.45, Perl 5.38, Python 3.13, .NET 8, Java 21,
-Ruby 3.3, Go 1.24, Rust `regex` 1.x and musl's POSIX regex (wasi-libc). Other versions can differ: for
+Ruby 3.3, Go 1.24, Rust `regex` 1.x, musl's POSIX regex (wasi-libc) and
+libstdc++ 13 (`std::regex`). Other versions can differ: for
 example, Python 3.14 adds `\z`.
 
 ## Translation
@@ -258,6 +269,8 @@ Some of the rewrites it makes:
 | `a.b` (PCRE2) → POSIX | `a[^⏎]b` | POSIX's `.` matches newlines, so a real newline (⏎) goes in the bracket: brackets have no escapes |
 | `[\d.]` (POSIX) → PCRE2 | `[\\d.]` | in POSIX the backslash is a member, not an escape |
 | `a+?` (POSIX) → PCRE2 | `(?:a+)?` | POSIX stacks quantifiers; there is no lazy `+?` |
+| `(?<w>ab)x\k<w>` (PCRE2) → C++ | `(ab)x\1` | `std::regex` has no named groups; the group is still reported as `w` |
+| `a.b` under `s` (PCRE2) → C++ | `a[\s\S]b` | `std::regex` has no `s` flag |
 | `^b$` under `m` (PCRE2) → JavaScript | `(?:(?<![\s\S])\|(?<=[\n])(?=[\s\S]))b(?:(?![\s\S])\|(?=[\n]))` | JavaScript also breaks lines at `\r`, U+2028 and U+2029, and its `^` matches after a final newline |
 
 Runtime flags are translated too. Ruby is run without `m`, because its anchors
@@ -276,16 +289,16 @@ JavaScript, Python, .NET, Go and Rust match `^` after a final newline. Where
 source and target disagree, `^` and `$` are written with lookarounds that keep
 the source's exact rules.
 
-`tests/translation.test.js` translates 54 constructs between every pair of
-flavors, about 4,100 pairs, and runs both engines on each. A translation must
+`tests/translation.test.js` translates 61 constructs between every pair of
+flavors, about 5,700 pairs, and runs both engines on each. A translation must
 match exactly what the source matched, or carry a warning, or be refused. A
-silent change in meaning fails the test. Current result: about 3,400 exact, 72
-warned, 608 refused.
+silent change in meaning fails the test. Current result: about 4,600 exact, 245
+warned, 814 refused.
 
 ```js
 import { translatePattern } from '@urdt/core';
 translatePattern('ab\\Z', 'pcre2', 'javascript');
-// { ok: true, pattern: 'ab(?=\\n?$)', flags: '', rewrites: ['\\Z written as (?=\\n?$) for javascript'], warnings: [] }
+// { ok: true, pattern: 'ab(?=\\n?$)', flags: '', rewrites: ['\\Z written as (?=\\n?$) for javascript'], warnings: [], groupNames: [] }
 ```
 
 ## Explanations
@@ -362,20 +375,20 @@ was built with, on every machine.
 ### As an npm package
 
 `urdt-node-orchestrator` is the `@urdt/core` package. It ships the built WASM
-core, PCRE2 and Go prebuilt as WebAssembly, the other engine helpers' sources and
+core, PCRE2, Go and POSIX prebuilt as WebAssembly, the other engine helpers' sources and
 TypeScript declarations.
 
 ```bash
 npm install @urdt/core     # or: npm pack in urdt-node-orchestrator, then install the .tgz
 npx urdt doctor            # which flavors are ready, and how to fix the rest
-npx urdt build-engines     # build the .NET and Java helpers
+npx urdt build-engines     # build the .NET, Java and C++ helpers
 ```
 
 | Flavors | What they need |
 |---|---|
 | JavaScript, Rust, PCRE2, Go, POSIX | nothing but Node: Rust, PCRE2, Go and POSIX are bundled WebAssembly |
 | Python, Perl, Ruby | their runtime (Python 3, Perl 5, Ruby 3.2+) |
-| .NET, Java | a one-time `urdt build-engines`, with their toolchain installed |
+| .NET, Java, C++ | a one-time `urdt build-engines`, with their toolchain installed (.NET 8 SDK, JDK 20+, g++ 11+) |
 
 `urdt doctor` checks each flavor by running a real match on it:
 
@@ -414,7 +427,7 @@ node src/cli.js -p '(?P<w>ab)(?P=w)' -t 'xababx' -F all -s python
 | `--timeout` | Match time budget per flavor, in milliseconds (default `200`) |
 | `doctor [--json]` | Subcommand: which flavors are ready here, and how to fix the rest |
 | `serve [--port 4870] [--host 127.0.0.1]` | Subcommand: the playground, a local web page that runs a pattern on every flavor |
-| `build-engines [--strict] [--only …]` | Subcommand: build the .NET and Java helpers, and PCRE2 and Go, which also ship prebuilt. `--only pcre2,go` builds just those |
+| `build-engines [--strict] [--only …]` | Subcommand: build the .NET, Java and C++ helpers, and PCRE2, Go and POSIX, which also ship prebuilt. `--only cpp,go` builds just those |
 | `--request <file>` | Read a JSON request, or an array of them, from a file (`-` for stdin) |
 
 ### JSON requests

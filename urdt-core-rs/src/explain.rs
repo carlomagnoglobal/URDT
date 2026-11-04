@@ -796,11 +796,12 @@ impl Explainer<'_> {
             )),
             "s" => Some(format!(
                 "\\s: all Unicode whitespace in {}; javascript's set (no U+0085) in {}; ASCII only in {}; \
-                 musl's set (U+0085, but no no-break spaces) in {}",
+                 musl's set (U+0085, but no no-break spaces) in {}; glibc's set (no U+0085 or no-break spaces) in {}",
                 list(&flavors_where(|s| s.space == Space::Unicode)),
                 list(&flavors_where(|s| s.space == Space::JavaScript)),
                 list(&flavors_where(|s| matches!(s.space, Space::Ascii(_)))),
-                list(&flavors_where(|s| s.space == Space::Posix))
+                list(&flavors_where(|s| s.space == Space::Posix)),
+                list(&flavors_where(|s| s.space == Space::Glibc))
             )),
             _ => None,
         }

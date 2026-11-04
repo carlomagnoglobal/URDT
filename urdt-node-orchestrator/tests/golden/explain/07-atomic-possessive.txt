@@ -2,12 +2,12 @@
 └─ (?>\d+)\D|a++\Z   one of 2 alternatives:
    ├─ (?>\d+)\D      in sequence:
    │  ├─ (?>\d+)     an atomic group: once it matches, the engine never backtracks into it
-   │  │              ↳ atomic group (?>…): not supported in javascript, go, rust, posix
+   │  │              ↳ atomic group (?>…): not supported in javascript, go, rust, posix, cpp
    │  │  └─ \d+      a digit (any script), one or more times
-   │  │              ↳ \d: ASCII 0-9 only in javascript, java, ruby, go, posix; any Unicode decimal digit in pcre2, perl, python, .NET, rust
+   │  │              ↳ \d: ASCII 0-9 only in javascript, java, ruby, go, posix, cpp; any Unicode decimal digit in pcre2, perl, python, .NET, rust
    │  └─ \D          a character that is not a digit
    └─ a++\Z          in sequence:
       ├─ a++         the character "a", one or more times, never giving any back (possessive)
-      │              ↳ possessive quantifier such as a++: not supported in javascript, .NET, go; rust, posix read it differently
+      │              ↳ possessive quantifier such as a++: not supported in javascript, .NET, go; rust, posix, cpp read it differently
       └─ \Z          the end of the text, or just before a final newline
-                     ↳ end anchor \Z (before a final newline): not supported in go, rust; javascript, python, posix read it differently
+                     ↳ end anchor \Z (before a final newline): not supported in go, rust; javascript, python, posix, cpp read it differently

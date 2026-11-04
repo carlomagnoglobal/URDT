@@ -1,9 +1,9 @@
 (?<=\$)\d+(?:\.\d\d)?   [pcre2]
 ├─ (?<=\$)         preceded by (lookbehind, not part of the match):
-│                  ↳ lookbehind (?<=…): not supported in go, rust, posix
+│                  ↳ lookbehind (?<=…): not supported in go, rust, posix, cpp
 │  └─ \$           the character "$"
 ├─ \d+             a digit (any script), one or more times
-│                  ↳ \d: ASCII 0-9 only in javascript, java, ruby, go, posix; any Unicode decimal digit in pcre2, perl, python, .NET, rust
+│                  ↳ \d: ASCII 0-9 only in javascript, java, ruby, go, posix, cpp; any Unicode decimal digit in pcre2, perl, python, .NET, rust
 └─ (?:\.\d\d)?     optionally:
    └─ (?:\.\d\d)   a group (not captured)
       ├─ \.        the character "."

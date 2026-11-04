@@ -23,6 +23,9 @@ pub enum Space {
     /// musl's iswspace: ASCII whitespace, U+0085 and other Unicode spaces,
     /// but not the no-break spaces (U+00A0).
     Posix,
+    /// glibc's iswspace: ASCII whitespace and Unicode spaces such as U+2028 and
+    /// U+3000, but neither U+0085 nor the no-break spaces.
+    Glibc,
 }
 
 #[derive(Serialize, Clone, Copy, Debug)]
@@ -155,7 +158,23 @@ pub fn semantics(flavor: &str) -> Option<&'static Semantics> {
         posix_digit_ascii: true,
         ..BASE
     };
-    const TABLE: [&Semantics; 10] = [&JAVASCRIPT, &PCRE2, &PERL, &PYTHON, &DOTNET, &JAVA, &RUBY, &GO, &RUST, &POSIX];
+    // C++ std::regex (ECMAScript grammar) as libstdc++ implements it, matching
+    // wide strings in a UTF-8 locale. Lines end only at \n and \r under m,
+    // although . excludes U+2028 and U+2029 too.
+    const CPP: Semantics = Semantics {
+        dollar_before_final_newline: false,
+        unicode_digit: false,
+        unicode_word: true,
+        space: Space::Glibc,
+        dot_excludes: "\n\r\u{2028}\u{2029}",
+        posix_unicode: true,
+        runtime_flags: "im",
+        line_breaks: "\n\r",
+        caret_after_final_break: true,
+        posix_digit_ascii: true,
+        ..BASE
+    };
+    const TABLE: [&Semantics; 11] = [&JAVASCRIPT, &PCRE2, &PERL, &PYTHON, &DOTNET, &JAVA, &RUBY, &GO, &RUST, &POSIX, &CPP];
 
     let column = FLAVORS.iter().position(|f| *f == flavor)?;
     TABLE.get(column).copied()
