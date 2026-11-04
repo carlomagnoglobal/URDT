@@ -6,5 +6,12 @@
   "dependencies": {
     "commander": "^11.1.0",
     "picocolors": "^1.0.0"
+  },
+  "description": "URDT Node.js orchestrator: runs patterns on JavaScript, PCRE2, Python and .NET engines",
+  "bin": {
+    "urdt": "src/cli.js"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js"
   }
 }

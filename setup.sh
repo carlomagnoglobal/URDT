@@ -80,6 +80,21 @@ if ! command -v wasm-opt &> /dev/null; then
     npm install -g binaryen@118
 fi
 
+# --- Step 5b: Engine toolchains (PCRE2 headers, .NET SDK) ---
+if ! dpkg -s libpcre2-dev &> /dev/null; then
+    info "Installing PCRE2 development headers..."
+    sudo apt-get update -y && sudo apt-get install -y libpcre2-dev
+fi
+if ! command -v dotnet &> /dev/null; then
+    info "Installing .NET SDK 8 from Microsoft's package repository..."
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    curl -fsSL -o /tmp/packages-microsoft-prod.deb \
+        "https://packages.microsoft.com/config/ubuntu/${VERSION_ID}/packages-microsoft-prod.deb"
+    sudo dpkg -i /tmp/packages-microsoft-prod.deb
+    sudo apt-get update -y && sudo apt-get install -y dotnet-sdk-8.0
+fi
+
 # --- Step 6: Scaffold Essential Subsystem Manifests if missing ---
 if [ ! -f "urdt-core-rs/Cargo.toml" ]; then
     info "Creating default minimal Cargo.toml for compilation target..."
@@ -159,5 +174,15 @@ EOF
     info "Running subsystem sanity verification harness..."
     node src/index.js
 )
+
+# --- Step 9a: Build the PCRE2 and .NET engine helpers ---
+info "Building PCRE2 engine helper..."
+(cd urdt-node-orchestrator/engines/pcre2 && cargo build --release)
+info "Building .NET engine helper..."
+(cd urdt-node-orchestrator/engines/dotnet && dotnet build -c Release -o bin)
+
+# --- Step 9b: Cross-flavor test suite (JavaScript, PCRE2, Python, .NET) ---
+info "Running cross-flavor test suite..."
+(cd urdt-node-orchestrator && npm test)
 
 success "Project URDT setup complete."

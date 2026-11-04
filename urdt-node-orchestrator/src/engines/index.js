@@ -1,0 +1,80 @@
+// Registry: runs a pattern on one flavor, or on all of them.
+// "Universal" here means write a pattern once in its source flavor and run it
+// everywhere, translating syntax with the Rust transpiler where it has a meaning.
+import path from 'node:path';
+import { ENGINE_DIR, FLAVORS, checkFlags, failure } from './common.js';
+import { runJavaScript } from './javascript.js';
+import { runHelper } from './subprocess.js';
+import { transpile_pattern } from '../../native/urdt-wasm/urdt_core_rs.js';
+
+const PYTHON = process.env.URDT_PYTHON ?? 'python3';
+const PCRE2_BIN = path.join(ENGINE_DIR, 'pcre2', 'target', 'release', 'urdt-pcre2');
+const DOTNET_DLL = path.join(ENGINE_DIR, 'dotnet', 'bin', 'urdt-dotnet.dll');
+
+const ENGINES = {
+  javascript: ({ pattern, flags, target }) => runJavaScript(pattern, flags, target),
+  pcre2: (req) => runHelper({ flavor: 'pcre2', command: PCRE2_BIN, args: [], ...req }),
+  python: (req) => runHelper({
+    flavor: 'python',
+    command: PYTHON,
+    args: [path.join(ENGINE_DIR, 'python', 'urdt_match.py')],
+    ...req,
+  }),
+  '.NET': (req) => runHelper({ flavor: '.NET', command: 'dotnet', args: [DOTNET_DLL], ...req }),
+};
+
+/** Run `pattern`, written in `flavor`'s own syntax, against `target`. */
+export function runEngine(flavor, { pattern, flags = '', target }) {
+  if (!FLAVORS.includes(flavor)) {
+    return Promise.resolve(failure(flavor, `unknown flavor '${flavor}'; expected one of ${FLAVORS.join(', ')}`));
+  }
+  const flagError = checkFlags(flavor, flags);
+  if (flagError) return Promise.resolve(failure(flavor, flagError));
+  return ENGINES[flavor]({ pattern, flags, target });
+}
+
+/**
+ * Translate `pattern` from `source` into every flavor and run them all.
+ * Flavors the pattern cannot be translated into are reported as skipped, not guessed.
+ */
+export async function runAllFlavors({ pattern, source, flags = '', target }) {
+  if (!FLAVORS.includes(source)) {
+    throw new Error(`unknown source flavor '${source}'`);
+  }
+
+  const plans = FLAVORS.map((flavor) => {
+    if (flavor === source) return { flavor, pattern };
+    const translated = JSON.parse(transpile_pattern(pattern, source, flavor));
+    return translated.ok
+      ? { flavor, pattern: translated.pattern }
+      : { flavor, skipped: translated.error };
+  });
+
+  const results = await Promise.all(plans.map(async (plan) => {
+    if (plan.skipped) return { flavor: plan.flavor, skipped: true, reason: plan.skipped };
+    const result = await runEngine(plan.flavor, { pattern: plan.pattern, flags, target });
+    return { ...result, pattern: plan.pattern };
+  }));
+
+  return { source, pattern, results, consensus: consensus(results) };
+}
+
+// Canonical form so key order inside groups does not count as a disagreement.
+function canonicalMatches(matches) {
+  return JSON.stringify(matches.map((m) => [
+    m.value,
+    m.index,
+    Object.entries(m.groups ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+  ]));
+}
+
+function consensus(results) {
+  const ran = results.filter((r) => !r.skipped);
+  const valid = ran.filter((r) => r.isValid);
+  return {
+    ranFlavors: ran.map((r) => r.flavor),
+    skippedFlavors: results.filter((r) => r.skipped).map((r) => r.flavor),
+    agreeOnValidity: ran.every((r) => r.isValid === ran[0]?.isValid),
+    agreeOnMatches: valid.length === ran.length && valid.every((r) => canonicalMatches(r.matches) === canonicalMatches(valid[0].matches)),
+  };
+}
