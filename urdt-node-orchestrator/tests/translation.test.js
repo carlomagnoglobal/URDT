@@ -36,6 +36,8 @@ const CONSTRUCTS = [
   { name: '\\s', source: 'java', pattern: '\\s', targets: ['a b', 'a\u000bb'] },
   { name: 'ASCII POSIX class', source: 'go', pattern: '[[:alpha:]]+', targets: ['éab'] },
   { name: 'Unicode POSIX class', source: 'pcre2', pattern: '[[:alpha:]]+', targets: ['éab'] },
+  { name: 'ASCII [:space:]', source: 'go', pattern: 'a[[:space:]]b', targets: ['a b', 'a\u3000b', 'a\u0085b', 'a\u00a0b'] },
+  { name: 'Unicode [:space:]', source: 'pcre2', pattern: 'a[[:space:]]b', targets: ['a b', 'a\u3000b', 'a\u0085b', 'a\u00a0b'] },
   { name: 'Unicode property', source: 'pcre2', pattern: '\\p{Lu}+', targets: ['aÉBc'] },
   { name: 'mixed group numbering', source: 'pcre2', pattern: '(?<n>a)(b)\\2', targets: ['abb', 'aba'] },
   { name: 'comment group', source: 'pcre2', pattern: 'a(?#note)b', targets: ['ab'] },
@@ -68,6 +70,12 @@ const CONSTRUCTS = [
   { name: 'POSIX classes', source: 'posix', pattern: '[[:digit:]]+[[:alpha:]]', targets: ['٣1é', '12a'] },
   { name: 'POSIX stacked quantifiers', source: 'posix', pattern: 'a+?b', targets: ['aab', 'b'] },
   { name: 'named groups into POSIX', source: 'pcre2', pattern: '(?<y>\\d{4})-(?:\\d\\d)', targets: ['in 2024-05'] },
+  // C++ std::regex (libstdc++): ECMAScript grammar, wide strings in a UTF-8 locale.
+  { name: 'named backreference into C++', source: 'pcre2', pattern: '(?<w>ab)x\\k<w>', targets: ['abxab', 'abxba'] },
+  { name: 'dot matches newline into C++', source: 'pcre2', pattern: 'a.b', flags: 's', targets: ['a\nb', 'a\rb'] },
+  { name: "C++'s \\s", source: 'cpp', pattern: 'a\\sb', targets: ['a b', 'a\u3000b', 'a\u00a0b', 'a\u0085b'] },
+  { name: "C++'s Unicode \\w", source: 'cpp', pattern: '\\w+', targets: ['é_1 ٣'] },
+  { name: 'C++ line anchors under m', source: 'cpp', pattern: '^b$', flags: 'm', targets: ['a\rb\rc', 'a\u2028b'] },
 ];
 
 async function run(flavor, pattern, flags, targets) {
@@ -149,6 +157,8 @@ const MUST_TRANSLATE = [
   ["POSIX . without m", 'posix', 'javascript', 'a[\\s\\S]b'],
   ['POSIX m stops [^…] at a newline', 'posix', 'java', '[^x\\n]+'],
   ['POSIX stacked quantifiers', 'posix', 'pcre2', '(?:a+)?b'],
+  ['named backreference into C++', 'pcre2', 'cpp', '(ab)x\\1'],
+  ['dot matches newline into C++', 'pcre2', 'cpp', 'a[\\s\\S]b'],
 ];
 
 const MUST_REFUSE = [
@@ -163,6 +173,8 @@ const MUST_REFUSE = [
   ['lookbehind', 'pcre2', 'posix'],
   ['inline flag', 'pcre2', 'posix'],
   ['possessive quantifier', 'pcre2', 'posix'],
+  ['lookbehind', 'pcre2', 'cpp'],
+  ['inline flag', 'pcre2', 'cpp'],
 ];
 
 test('the promised rewrites happen, and translate faithfully', async () => {

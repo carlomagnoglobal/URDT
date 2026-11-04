@@ -1,4 +1,4 @@
 [^\p{L}\s]+   [.NET]
 └─ [^\p{L}\s]+   one character other than a letter (Unicode L) or whitespace, one or more times
-                 ↳ \s: all Unicode whitespace in pcre2, perl, python, .NET, rust; javascript's set (no U+0085) in javascript; ASCII only in java, ruby, go; musl's set (U+0085, but no no-break spaces) in posix
-                 ↳ Unicode property \p{…}: not supported in python, posix; javascript reads it differently
+                 ↳ \s: all Unicode whitespace in pcre2, perl, python, .NET, rust; javascript's set (no U+0085) in javascript; ASCII only in java, ruby, go; musl's set (U+0085, but no no-break spaces) in posix; glibc's set (no U+0085 or no-break spaces) in cpp
+                 ↳ Unicode property \p{…}: not supported in python, posix, cpp; javascript reads it differently

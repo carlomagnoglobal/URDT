@@ -36,12 +36,16 @@ for (const flavor of FLAVORS) {
     // \s: Unicode, JavaScript's own set, or a listed ASCII set.
     const nbsp = await matches(flavor, '\\s', ' ');
     const nel = await matches(flavor, '\\s', '\u0085');
+    // U+3000 (ideographic space) separates the ASCII-only sets from every other one.
+    assert.equal(await matches(flavor, '\\s', '\u3000'), typeof s.space === 'string', '\\s on U+3000');
     if (s.space === 'unicode') {
       assert.deepEqual([nbsp, nel], [true, true], '\\s is Unicode');
     } else if (s.space === 'javascript') {
       assert.deepEqual([nbsp, nel], [true, false], '\\s is JavaScript\'s set');
     } else if (s.space === 'posix') {
       assert.deepEqual([nbsp, nel], [false, true], "\\s is musl's set");
+    } else if (s.space === 'glibc') {
+      assert.deepEqual([nbsp, nel], [false, false], "\\s is glibc's set");
     } else {
       assert.deepEqual([nbsp, nel], [false, false], '\\s is ASCII');
       for (const c of '\t\n\u000b\f\r ') {
