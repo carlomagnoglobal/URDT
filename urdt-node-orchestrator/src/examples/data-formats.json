@@ -211,6 +211,144 @@
     "INSERT INTO t (a, b)"
    ],
    "note": "Unquoted table names only."
+  },
+  {
+   "id": "data-tsv",
+   "title": "Split tab-separated values",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "\\t",
+   "flags": "",
+   "text": "a\tb\t\tc",
+   "matches": [
+    "\t",
+    "\t",
+    "\t"
+   ],
+   "note": "No escaping of tabs inside values."
+  },
+  {
+   "id": "data-json-bool",
+   "title": "JSON literals",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<=[:\\[,]\\s|[:\\[,])(?:true|false|null)\\b",
+   "flags": "",
+   "text": "{\"a\":true,\"b\": null,\"c\":\"true\"}",
+   "matches": [
+    "true",
+    "null"
+   ],
+   "note": "Needs lookbehind."
+  },
+  {
+   "id": "data-semver-json",
+   "title": "Version field",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\"version\"\\s*:\\s*\"(?<version>[^\"]+)\"",
+   "flags": "",
+   "text": "{ \"version\": \"1.0.0\" }",
+   "matches": [
+    "\"version\": \"1.0.0\""
+   ],
+   "note": "The first of several may be a dependency."
+  },
+  {
+   "id": "data-toml-table",
+   "title": "TOML tables",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^\\[{1,2}(?<name>[\\w.-]+)\\]{1,2}\\s*$",
+   "flags": "m",
+   "text": "[package]\n[[bin]]\n[a b]",
+   "matches": [
+    "[package]",
+    "[[bin]]"
+   ],
+   "note": "No quoted names."
+  },
+  {
+   "id": "data-po-msgid",
+   "title": "Translation message ids",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^msgid \"(?<text>(?:[^\"\\\\]|\\\\.)*)\"$",
+   "flags": "m",
+   "text": "msgid \"Hello\"\nmsgstr \"Hola\"",
+   "matches": [
+    "msgid \"Hello\""
+   ],
+   "note": "No multi-line ids."
+  },
+  {
+   "id": "data-srt-time",
+   "title": "Subtitle time ranges",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?<start>\\d\\d:\\d\\d:\\d\\d,\\d{3}) --> (?<end>\\d\\d:\\d\\d:\\d\\d,\\d{3})",
+   "flags": "",
+   "text": "00:00:01,000 --> 00:00:04,500",
+   "matches": [
+    "00:00:01,000 --> 00:00:04,500"
+   ],
+   "note": "SRT commas, not WebVTT dots."
+  },
+  {
+   "id": "data-geojson-type",
+   "title": "GeoJSON geometry types",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\"type\":\\s*\"(?<type>Point|LineString|Polygon|Multi(?:Point|LineString|Polygon))\"",
+   "flags": "",
+   "text": "{\"type\": \"Point\"} {\"type\":\"Feature\"}",
+   "matches": [
+    "\"type\": \"Point\""
+   ],
+   "note": "Text search, not validation."
+  },
+  {
+   "id": "data-xml-attr",
+   "title": "XML attributes",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?<name>[\\w:-]+)=\"(?<value>[^\"<]*)\"",
+   "flags": "",
+   "text": "<a id=\"1\" xml:lang=\"en\">",
+   "matches": [
+    "id=\"1\"",
+    "xml:lang=\"en\""
+   ],
+   "note": "Double quotes only."
+  },
+  {
+   "id": "data-hexdump",
+   "title": "Hex dump byte pairs",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[0-9a-f]{2}\\b",
+   "flags": "",
+   "text": "0000: de ad be ef",
+   "matches": [
+    "de",
+    "ad",
+    "be",
+    "ef"
+   ],
+   "note": "Any two-digit hex word matches."
+  },
+  {
+   "id": "data-pem-block",
+   "title": "PEM blocks",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "-----BEGIN (?<label>[A-Z ]+)-----[A-Za-z0-9+/=\\s]+-----END \\k<label>-----",
+   "flags": "",
+   "text": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----",
+   "matches": [
+    "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+   ],
+   "note": "Does not decode the content."
   }
  ]
 }

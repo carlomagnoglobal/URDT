@@ -221,6 +221,144 @@
     "。"
    ],
    "note": "The matches are the separators; line breaks are not included."
+  },
+  {
+   "id": "uni-hiragana",
+   "title": "Hiragana",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Hiragana}+",
+   "flags": "",
+   "text": "ひらがな and カタカナ",
+   "matches": [
+    "ひらがな"
+   ],
+   "note": "Script property support differs between engines."
+  },
+  {
+   "id": "uni-katakana",
+   "title": "Katakana",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Katakana}+",
+   "flags": "",
+   "text": "ひら カナ test",
+   "matches": [
+    "カナ"
+   ],
+   "note": "The long vowel mark may be classed as common."
+  },
+  {
+   "id": "uni-hangul",
+   "title": "Korean text",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Hangul}+",
+   "flags": "",
+   "text": "hi 한글 test",
+   "matches": [
+    "한글"
+   ],
+   "note": "Syllables and jamo alike."
+  },
+  {
+   "id": "uni-hebrew",
+   "title": "Hebrew words",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Hebrew}+",
+   "flags": "",
+   "text": "say שלום now",
+   "matches": [
+    "שלום"
+   ],
+   "note": "Vowel points follow the engine."
+  },
+  {
+   "id": "uni-devanagari",
+   "title": "Devanagari words",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[\\x{0900}-\\x{097F}]+",
+   "flags": "",
+   "text": "word नमस्ते end",
+   "matches": [
+    "नमस्ते"
+   ],
+   "note": "The basic block only."
+  },
+  {
+   "id": "uni-uppercase",
+   "title": "Upper-case letters of any script",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Lu}",
+   "flags": "",
+   "text": "aB γΔ дЖ",
+   "matches": [
+    "B",
+    "Δ",
+    "Ж"
+   ],
+   "note": "Title-case letters are separate."
+  },
+  {
+   "id": "uni-math",
+   "title": "Math symbols",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Sm}",
+   "flags": "",
+   "text": "a+b=c ± d × e",
+   "matches": [
+    "+",
+    "=",
+    "±",
+    "×"
+   ],
+   "note": "The hyphen-minus is punctuation, not a symbol."
+  },
+  {
+   "id": "uni-fullwidth",
+   "title": "Full-width characters",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[\\x{FF01}-\\x{FF5E}]+",
+   "flags": "",
+   "text": "ＡＢＣ１２３ abc！",
+   "matches": [
+    "ＡＢＣ１２３",
+    "！"
+   ],
+   "note": "Normalize with NFKC to convert them."
+  },
+  {
+   "id": "uni-bidi",
+   "title": "Direction control characters",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]",
+   "flags": "",
+   "text": "a‮b⁦c",
+   "matches": [
+    "‮",
+    "⁦"
+   ],
+   "note": "Worth flagging in source code."
+  },
+  {
+   "id": "uni-box",
+   "title": "Box-drawing characters",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[\\x{2500}-\\x{257F}]+",
+   "flags": "",
+   "text": "┌──┐ x │",
+   "matches": [
+    "┌──┐",
+    "│"
+   ],
+   "note": "Block elements are a separate range."
   }
  ]
 }

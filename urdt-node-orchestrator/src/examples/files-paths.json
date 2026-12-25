@@ -213,6 +213,146 @@
     "-2.5"
    ],
    "note": "Uses lookahead, so Go and Rust cannot run it."
+  },
+  {
+   "id": "file-docker",
+   "title": "Dockerfile instructions",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<instruction>FROM|RUN|COPY|ENV|CMD|EXPOSE|WORKDIR|USER) (?<args>.+)$",
+   "flags": "m",
+   "text": "FROM ubuntu:24.04\n# COPY x\nRUN make",
+   "matches": [
+    "FROM ubuntu:24.04",
+    "RUN make"
+   ],
+   "note": "Continuation lines are not joined."
+  },
+  {
+   "id": "file-archive",
+   "title": "Archive names",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[\\w.-]+\\.(?:zip|tar(?:\\.(?:gz|bz2|xz))?|tgz|7z|rar)\\b",
+   "flags": "i",
+   "text": "a.zip b-1.tar.gz c.tgz d.gz",
+   "matches": [
+    "a.zip",
+    "b-1.tar.gz",
+    "c.tgz"
+   ],
+   "note": "A lone .gz is not listed."
+  },
+  {
+   "id": "file-unc",
+   "title": "Windows network path",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\\\\\\\[\\w.-]+\\\\[\\w.$-]+(?:\\\\[\\w.$-]+)*",
+   "flags": "",
+   "text": "copy \\\\srv\\share\\a.txt here",
+   "matches": [
+    "\\\\srv\\share\\a.txt"
+   ],
+   "note": "No spaces in names."
+  },
+  {
+   "id": "file-dir-part",
+   "title": "Directory part of a path",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^.*/",
+   "flags": "m",
+   "text": "/usr/bin/env\nplain.txt\na/b",
+   "matches": [
+    "/usr/bin/",
+    "a/"
+   ],
+   "note": "Unix separators only."
+  },
+  {
+   "id": "file-double-ext",
+   "title": "Suspicious double extensions",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[\\w-]+\\.(?:pdf|docx?|jpg|png|txt)\\.(?:exe|scr|bat|js|vbs)\\b",
+   "flags": "i",
+   "text": "invoice.pdf.exe photo.jpg notes.txt.js",
+   "matches": [
+    "invoice.pdf.exe",
+    "notes.txt.js"
+   ],
+   "note": "A hint for review, not a malware check."
+  },
+  {
+   "id": "file-lockfile",
+   "title": "Dependency lock files",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^(?:package-lock\\.json|yarn\\.lock|pnpm-lock\\.yaml|Cargo\\.lock|Gemfile\\.lock|poetry\\.lock)$",
+   "flags": "m",
+   "text": "Cargo.lock\npackage.json\nyarn.lock",
+   "matches": [
+    "Cargo.lock",
+    "yarn.lock"
+   ],
+   "note": "A fixed list."
+  },
+  {
+   "id": "file-test-files",
+   "title": "Test file names",
+   "use": "find",
+   "flavor": "javascript",
+   "pattern": "^.*(?:\\.test|\\.spec|_test)\\.(?:js|ts|go|py)$",
+   "flags": "m",
+   "text": "a.test.js\nb_test.go\nc.js\nd.spec.ts",
+   "matches": [
+    "a.test.js",
+    "b_test.go",
+    "d.spec.ts"
+   ],
+   "note": "Naming conventions differ by project."
+  },
+  {
+   "id": "file-chmod",
+   "title": "Octal permission modes",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\bchmod(?: -R)? [0-7]{3,4}\\b",
+   "flags": "",
+   "text": "chmod 755 a; chmod -R 0600 k; chmod u+x b",
+   "matches": [
+    "chmod 755",
+    "chmod -R 0600"
+   ],
+   "note": "Symbolic modes are not matched."
+  },
+  {
+   "id": "file-ls-line",
+   "title": "Long directory listing",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<type>[-dl])(?<perms>[rwxsStT-]{9})[.+]?\\s+\\d+\\s+(?<owner>\\S+)",
+   "flags": "m",
+   "text": "-rw-r--r-- 1 ana users 10 a\ndrwxr-xr-x 2 root root 4096 b",
+   "matches": [
+    "-rw-r--r-- 1 ana",
+    "drwxr-xr-x 2 root"
+   ],
+   "note": "Layout of GNU ls -l."
+  },
+  {
+   "id": "file-emacs-backup",
+   "title": "Emacs autosave files",
+   "use": "find",
+   "flavor": "emacs",
+   "pattern": "^#.+#$",
+   "flags": "",
+   "text": "#notes.org#",
+   "matches": [
+    "#notes.org#"
+   ],
+   "note": "The whole text must be one name."
   }
  ]
 }

@@ -329,6 +329,23 @@ fn posix_bracket(pieces: &[Piece], negated: bool) -> Result<String, String> {
     Ok(out)
 }
 
+/// How many characters `node` always matches, or None if that can vary.
+fn fixed_width(node: &Node) -> Option<u32> {
+    match &node.token {
+        Token::Empty | Token::Assertion(_) | Token::Comment(_) | Token::InlineFlags(_) | Token::Lookaround { .. } => Some(0),
+        Token::Literal(_) | Token::Dot | Token::NegatedClass(_) => Some(1),
+        Token::Class(items) => (!items.iter().any(|i| i == "\\R")).then_some(1),
+        Token::CaptureGroup { inner, .. } | Token::Group { inner, .. } | Token::AtomicGroup(inner) => fixed_width(inner),
+        Token::Concat(items) => items.iter().try_fold(0u32, |sum, i| sum.checked_add(fixed_width(i)?)),
+        Token::Alternation(branches) => {
+            let first = fixed_width(branches.first()?)?;
+            branches.iter().all(|b| fixed_width(b) == Some(first)).then_some(first)
+        }
+        Token::Quantifier { min, max, inner, .. } if *max == Some(*min) => fixed_width(inner)?.checked_mul(*min),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Mode {
     multiline: bool,
@@ -644,6 +661,9 @@ impl Emitter<'_> {
                     (false, false) => "(?<=",
                     (false, true) => "(?<!",
                 };
+                if !*ahead && self.to == "python" && fixed_width(inner).is_none() {
+                    return self.python_lookbehind(open, *negated, inner);
+                }
                 Ok(format!("{open}{})", self.emit(inner)?))
             }
             Token::AtomicGroup(inner) => {
@@ -682,6 +702,26 @@ impl Emitter<'_> {
                 Ok(out)
             }
         }
+    }
+
+    /// Python's lookbehind must have one width. Alternatives of different fixed
+    /// widths become one lookbehind each; anything else is refused.
+    fn python_lookbehind(&mut self, open: &str, negated: bool, inner: &Node) -> Result<String, String> {
+        let mut body = inner;
+        while let Token::Group { flags: None, inner } = &body.token {
+            body = inner;
+        }
+        let branches = match &body.token {
+            Token::Alternation(branches) if branches.iter().all(|b| fixed_width(b).is_some()) => branches,
+            _ => return Err("python's lookbehind must match a fixed number of characters".to_string()),
+        };
+        let mut parts = Vec::new();
+        for branch in branches {
+            parts.push(format!("{open}{})", self.emit(branch)?));
+        }
+        self.rewrite("lookbehind split by alternative: python needs one width per lookbehind".to_string());
+        // "Behind is a or b" is either lookbehind; "neither" is both negated ones.
+        Ok(format!("(?:{})", parts.join(if negated { "" } else { "|" })))
     }
 
     fn literal(&self, c: char) -> String {
@@ -1918,6 +1958,14 @@ mod tests {
         assert!(translate(r"[\x{1F300}-\x{1FAFF}]", "pcre2", "javascript", "").is_err());
         assert!(translate("[🚀]", "pcre2", ".NET", "").is_err());
         assert!(translate("[🚀]", "pcre2", "java", "").is_ok());
+    }
+
+    #[test]
+    fn python_lookbehind_keeps_one_width() {
+        assert_eq!(t("(?<=ab|c)x", "pcre2", "python"), "(?:(?<=ab)|(?<=c))x");
+        assert_eq!(t("(?<!ab|c)x", "pcre2", "python"), "(?:(?<!ab)(?<!c))x");
+        assert_eq!(t("(?<=ab|cd)x", "pcre2", "python"), "(?<=ab|cd)x");
+        assert!(translate("(?<=a+)x", "javascript", "python", "").is_err());
     }
 
     #[test]

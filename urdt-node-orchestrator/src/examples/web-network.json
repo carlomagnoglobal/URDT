@@ -210,6 +210,146 @@
     "/"
    ],
    "note": "The matches are the separators."
+  },
+  {
+   "id": "web-websocket",
+   "title": "WebSocket URLs",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\bwss?://[^\\s\"\\'<>]+",
+   "flags": "",
+   "text": "ws://a.test/x and wss://b.test:443 or http://c",
+   "matches": [
+    "ws://a.test/x",
+    "wss://b.test:443"
+   ],
+   "note": "Keeps trailing punctuation."
+  },
+  {
+   "id": "web-host-port",
+   "title": "Host and port",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<host>[a-z0-9.-]+):(?<port>\\d{2,5})\\b",
+   "flags": "i",
+   "text": "db.internal:5432 and localhost:4870 at 10:30",
+   "matches": [
+    "db.internal:5432",
+    "localhost:4870",
+    "10:30"
+   ],
+   "note": "Also matches clock times."
+  },
+  {
+   "id": "web-http-request",
+   "title": "HTTP request line",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<method>GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (?<target>\\S+) HTTP/(?<version>\\d(?:\\.\\d)?)$",
+   "flags": "m",
+   "text": "GET /a?b=1 HTTP/1.1\nFETCH / HTTP/1.1",
+   "matches": [
+    "GET /a?b=1 HTTP/1.1"
+   ],
+   "note": "Common methods only."
+  },
+  {
+   "id": "web-http-header",
+   "title": "HTTP header lines",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<name>[A-Za-z0-9-]+):[ \\t]*(?<value>.+)$",
+   "flags": "m",
+   "text": "Host: a.test\nContent-Type:  text/html\nnot a header",
+   "matches": [
+    "Host: a.test",
+    "Content-Type:  text/html"
+   ],
+   "note": "No folded continuation lines."
+  },
+  {
+   "id": "web-cookie",
+   "title": "Cookie pairs",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?<name>[^=;\\s]+)=(?<value>[^;]*)",
+   "flags": "",
+   "text": "sid=abc; theme=dark",
+   "matches": [
+    "sid=abc",
+    "theme=dark"
+   ],
+   "note": "Not for Set-Cookie attributes without values."
+  },
+  {
+   "id": "web-percent-escape",
+   "title": "Percent-encoded bytes",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "%[0-9A-Fa-f]{2}",
+   "flags": "",
+   "text": "a%20b%2F c%zz",
+   "matches": [
+    "%20",
+    "%2F"
+   ],
+   "note": "Decoding UTF-8 sequences needs code."
+  },
+  {
+   "id": "web-youtube-id",
+   "title": "Video id in a short link",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "youtu\\.be/(?<id>[\\w-]{11})(?![\\w-])",
+   "flags": "",
+   "text": "https://youtu.be/dQw4w9WgXcQ?t=1",
+   "matches": [
+    "youtu.be/dQw4w9WgXcQ"
+   ],
+   "note": "Short links only."
+  },
+  {
+   "id": "web-css-url",
+   "title": "url() references in CSS",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "url\\(\\s*[\"\\']?(?<url>[^\"\\')]+)[\"\\']?\\s*\\)",
+   "flags": "",
+   "text": "a{b:url(x.png)} c{d:url(\"y.svg\")}",
+   "matches": [
+    "url(x.png)",
+    "url(\"y.svg\")"
+   ],
+   "note": "No escaped parentheses."
+  },
+  {
+   "id": "web-img-src",
+   "title": "Image sources in HTML",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "<img\\b[^>]*?\\ssrc=\"(?<src>[^\"]*)\"",
+   "flags": "i",
+   "text": "<img alt=\"a\" src=\"a.png\"><IMG SRC=\"b.jpg\">",
+   "matches": [
+    "<img alt=\"a\" src=\"a.png\"",
+    "<IMG SRC=\"b.jpg\""
+   ],
+   "note": "Double-quoted values only."
+  },
+  {
+   "id": "web-srv-split",
+   "title": "Split a hostname into labels",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "\\.",
+   "flags": "",
+   "text": "a.b.example.com",
+   "matches": [
+    ".",
+    ".",
+    "."
+   ],
+   "note": "The matches are the separators."
   }
  ]
 }

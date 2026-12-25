@@ -212,6 +212,145 @@
     "Alan Turing"
    ],
    "note": "A rough guess at names, with many misses."
+  },
+  {
+   "id": "text-leading",
+   "title": "Leading whitespace",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^[ \\t]+",
+   "flags": "m",
+   "text": "  a\n\tb\nc",
+   "matches": [
+    "  ",
+    "\t"
+   ],
+   "note": "Indentation may be intentional."
+  },
+  {
+   "id": "text-smart-quotes",
+   "title": "Curly quotes to straighten",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[‘’“”]",
+   "flags": "",
+   "text": "“a” ‘b’ \"c\"",
+   "matches": [
+    "“",
+    "”",
+    "‘",
+    "’"
+   ],
+   "note": "Replacement is up to your code."
+  },
+  {
+   "id": "text-dashes",
+   "title": "Double hyphens",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<!-)--(?!-)",
+   "flags": "",
+   "text": "a -- b --- c",
+   "matches": [
+    "--"
+   ],
+   "note": "Command-line options also match."
+  },
+  {
+   "id": "text-ellipsis",
+   "title": "Three dots",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<!\\.)\\.{3}(?!\\.)",
+   "flags": "",
+   "text": "wait... what.... ok",
+   "matches": [
+    "..."
+   ],
+   "note": "Longer runs are left alone."
+  },
+  {
+   "id": "text-html-entity",
+   "title": "HTML entities",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "&(?:#\\d+|#x[0-9a-fA-F]+|[a-zA-Z]+\\d*);",
+   "flags": "",
+   "text": "a &amp; b &#39; &#x2014; & c;",
+   "matches": [
+    "&amp;",
+    "&#39;",
+    "&#x2014;"
+   ],
+   "note": "Does not check that a name exists."
+  },
+  {
+   "id": "text-markdown-emphasis",
+   "title": "Bold text in Markdown",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\*\\*(?<inside>[^*\\n]+)\\*\\*",
+   "flags": "",
+   "text": "a **b c** d ** e",
+   "matches": [
+    "**b c**"
+   ],
+   "note": "No nested emphasis."
+  },
+  {
+   "id": "text-long-words",
+   "title": "Very long words",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b\\w{20,}\\b",
+   "flags": "",
+   "text": "a supercalifragilisticexpialidocious word",
+   "matches": [
+    "supercalifragilisticexpialidocious"
+   ],
+   "note": "Twenty characters or more."
+  },
+  {
+   "id": "text-initials",
+   "title": "Initials",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:[A-Z]\\. ?){2,3}(?=[A-Z][a-z])",
+   "flags": "",
+   "text": "by J. R. R. Tolkien and E.B. White",
+   "matches": [
+    "J. R. R. ",
+    "E.B. "
+   ],
+   "note": "Needs a surname after them."
+  },
+  {
+   "id": "text-line-ends",
+   "title": "Windows line endings",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\r\\n",
+   "flags": "",
+   "text": "a\r\nb\nc\r\n",
+   "matches": [
+    "\r\n",
+    "\r\n"
+   ],
+   "note": "A browser text box turns these into plain newlines."
+  },
+  {
+   "id": "text-split-paragraphs",
+   "title": "Split into paragraphs",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "\\n[ \\t]*\\n+",
+   "flags": "",
+   "text": "a\nb\n\nc\n \n\nd",
+   "matches": [
+    "\n\n",
+    "\n \n\n"
+   ],
+   "note": "The matches are the blank gaps."
   }
  ]
 }

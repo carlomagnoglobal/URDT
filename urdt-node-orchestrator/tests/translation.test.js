@@ -242,3 +242,13 @@ test('class escapes keep their meaning on every flavor that can express them', a
     }
   }
 });
+
+test('a lookbehind with alternatives of different widths keeps its meaning in python', async () => {
+  for (const pattern of ['(?<=ab|c)x', '(?<!ab|c)x']) {
+    const target = 'abx cx dx';
+    const wanted = await runEngine('pcre2', { pattern, target });
+    const translated = translatePattern(pattern, 'pcre2', 'python');
+    const got = await runEngine('python', { pattern: translated.pattern, flags: translated.flags, target });
+    assert.deepEqual(got.matches.map((m) => m.index), wanted.matches.map((m) => m.index), pattern);
+  }
+});
