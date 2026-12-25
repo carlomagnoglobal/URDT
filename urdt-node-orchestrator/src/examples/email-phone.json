@@ -207,6 +207,142 @@
     "1-800-FLOWERS"
    ],
    "note": "Seven characters without inner hyphens."
+  },
+  {
+   "id": "mail-plus-tag",
+   "title": "Plus tag in an address",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?<=\\+)(?<tag>[\\w.-]+)(?=@)",
+   "flags": "",
+   "text": "ana+news@example.com bo@x.com",
+   "matches": [
+    "news"
+   ],
+   "note": "Uses lookarounds, so Go and Rust cannot run it."
+  },
+  {
+   "id": "mail-subdomain",
+   "title": "Addresses on a subdomain",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[\\w.+-]+@(?:[\\w-]+\\.){2,}[a-z]{2,}\\b",
+   "flags": "i",
+   "text": "a@mail.example.com b@example.com",
+   "matches": [
+    "a@mail.example.com"
+   ],
+   "note": "Country domains such as co.uk count as subdomains."
+  },
+  {
+   "id": "mail-noreply",
+   "title": "No-reply senders",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:no-?reply|do-?not-?reply)@[\\w.-]+\\w",
+   "flags": "i",
+   "text": "From noreply@a.com, Do-Not-Reply@b.org, ana@c.com",
+   "matches": [
+    "noreply@a.com",
+    "Do-Not-Reply@b.org"
+   ],
+   "note": "Only these spellings."
+  },
+  {
+   "id": "mail-mailto",
+   "title": "mailto links",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "mailto:(?<address>[^?\"\\'\\s>]+)(?:\\?(?<params>[^\"\\'\\s>]*))?",
+   "flags": "i",
+   "text": "<a href=\"mailto:a@x.com?subject=Hi\">",
+   "matches": [
+    "mailto:a@x.com?subject=Hi"
+   ],
+   "note": "No percent-decoding."
+  },
+  {
+   "id": "mail-obfuscated",
+   "title": "Written-out addresses",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[\\w.+-]+ ?\\[at\\] ?[\\w-]+(?: ?\\[dot\\] ?[\\w-]+)+",
+   "flags": "i",
+   "text": "ana [at] example [dot] org",
+   "matches": [
+    "ana [at] example [dot] org"
+   ],
+   "note": "Only the bracketed spelling."
+  },
+  {
+   "id": "phone-mx",
+   "title": "Mexican phone number",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?:\\+52 ?)?\\b(?:\\d{2} \\d{4}|\\d{3} \\d{3}) \\d{4}\\b",
+   "flags": "",
+   "text": "CDMX +52 55 1234 5678, Puebla 222 123 4567",
+   "matches": [
+    "+52 55 1234 5678",
+    "222 123 4567"
+   ],
+   "note": "Spaced format only."
+  },
+  {
+   "id": "phone-uk-mobile",
+   "title": "UK mobile number",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?:\\+44 ?|0)7\\d{3} ?\\d{6}$",
+   "flags": "m",
+   "text": "07700 900123\n+447700900123\n020 7946 0958",
+   "matches": [
+    "07700 900123",
+    "+447700900123"
+   ],
+   "note": "Mobile numbers only."
+  },
+  {
+   "id": "phone-shortcode",
+   "title": "SMS short codes",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\btext \\w+ to (?:\\d{5,6})\\b",
+   "flags": "i",
+   "text": "Text JOIN to 72345 now",
+   "matches": [
+    "Text JOIN to 72345"
+   ],
+   "note": "US-style five or six digits."
+  },
+  {
+   "id": "phone-dtmf",
+   "title": "Dial strings",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[0-9*#,;+]+$",
+   "flags": "m",
+   "text": "+14155550123,,123#\n*67\n555-0100",
+   "matches": [
+    "+14155550123,,123#",
+    "*67"
+   ],
+   "note": "No spaces or dashes."
+  },
+  {
+   "id": "phone-split",
+   "title": "Digit blocks of a number",
+   "use": "split",
+   "flavor": "javascript",
+   "pattern": "[-. ()]+",
+   "flags": "",
+   "text": "(415) 555-0123",
+   "matches": [
+    "(",
+    ") ",
+    "-"
+   ],
+   "note": "The matches are the separators."
   }
  ]
 }

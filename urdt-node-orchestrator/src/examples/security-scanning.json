@@ -200,6 +200,147 @@
     "\"GET /.env"
    ],
    "note": "A short list of targets."
+  },
+  {
+   "id": "sec-basic-auth",
+   "title": "Basic authorization header",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\bBasic [A-Za-z0-9+/]{8,}={0,2}",
+   "flags": "",
+   "text": "Authorization: Basic dXNlcjpleGFtcGxl",
+   "matches": [
+    "Basic dXNlcjpleGFtcGxl"
+   ],
+   "note": "The sample decodes to user:example."
+  },
+  {
+   "id": "sec-generic-hex-secret",
+   "title": "Long hex next to a key name",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?<name>\\w*(?:key|secret)\\w*)\\s*=\\s*(?<value>[0-9a-f]{32,})",
+   "flags": "i",
+   "text": "APP_SECRET=00000000000000000000000000000000",
+   "matches": [
+    "APP_SECRET=00000000000000000000000000000000"
+   ],
+   "note": "The sample is all zeros."
+  },
+  {
+   "id": "sec-path-probe",
+   "title": "Path traversal probes",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?:\\.\\./|\\.\\.\\\\|%2e%2e%2f|%2e%2e/)",
+   "flags": "i",
+   "text": "GET /a/../../etc and /%2E%2E%2Fx",
+   "matches": [
+    "../",
+    "../",
+    "%2E%2E%2F"
+   ],
+   "note": "One layer of encoding only."
+  },
+  {
+   "id": "sec-shell-meta",
+   "title": "Shell metacharacters in input",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[;&|`$<>]",
+   "flags": "",
+   "text": "file.txt; rm x && y",
+   "matches": [
+    ";",
+    "&",
+    "&"
+   ],
+   "note": "Do not build shell commands from input at all."
+  },
+  {
+   "id": "sec-todo-security",
+   "title": "Security notes in comments",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:TODO|FIXME|HACK)\\b.*\\b(?:auth|password|secur|sanitiz)\\w*",
+   "flags": "i",
+   "text": "# TODO add auth check\n# TODO rename",
+   "matches": [
+    "TODO add auth"
+   ],
+   "note": "Only these words."
+  },
+  {
+   "id": "sec-weak-hash",
+   "title": "Weak hash algorithms",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:MD5|SHA-?1)\\b",
+   "flags": "i",
+   "text": "use md5, SHA-1 and SHA256",
+   "matches": [
+    "md5",
+    "SHA-1"
+   ],
+   "note": "Some uses, such as cache keys, are harmless."
+  },
+  {
+   "id": "sec-disabled-tls",
+   "title": "Certificate checks turned off",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?:verify\\s*=\\s*False|rejectUnauthorized\\s*:\\s*false|InsecureSkipVerify\\s*:\\s*true|curl .*\\s-k\\b)",
+   "flags": "",
+   "text": "get(u, verify=False); {rejectUnauthorized: false}",
+   "matches": [
+    "verify=False",
+    "rejectUnauthorized: false"
+   ],
+   "note": "A short list of spellings."
+  },
+  {
+   "id": "sec-open-bind",
+   "title": "Listening on every interface",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b0\\.0\\.0\\.0(?::\\d+)?\\b",
+   "flags": "",
+   "text": "listen 0.0.0.0:4870; 127.0.0.1:80",
+   "matches": [
+    "0.0.0.0:4870"
+   ],
+   "note": "Inside a container this can be intended."
+  },
+  {
+   "id": "sec-world-writable",
+   "title": "World-writable permissions",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\bchmod(?: -R)? [0-7]?[0-7]{2}[2367]\\b",
+   "flags": "",
+   "text": "chmod 777 a; chmod 755 b; chmod 0666 c",
+   "matches": [
+    "chmod 777",
+    "chmod 0666"
+   ],
+   "note": "Numeric modes only."
+  },
+  {
+   "id": "sec-mask-digits",
+   "title": "Digits to mask, keeping the last four",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\d(?=\\d{4})",
+   "flags": "",
+   "text": "acct 123456789",
+   "matches": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5"
+   ],
+   "note": "The sample is a made-up number."
   }
  ]
 }

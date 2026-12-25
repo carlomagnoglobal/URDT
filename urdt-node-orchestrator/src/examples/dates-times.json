@@ -212,6 +212,145 @@
     "."
    ],
    "note": "The matches are the separators."
+  },
+  {
+   "id": "date-iso-week",
+   "title": "ISO week number",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d{4}-W(?:0[1-9]|[1-4]\\d|5[0-3])(?:-[1-7])?$",
+   "flags": "m",
+   "text": "2026-W52\n2026-W01-4\n2026-W54\n2026-52",
+   "matches": [
+    "2026-W52",
+    "2026-W01-4"
+   ],
+   "note": "Allows week 53 in every year."
+  },
+  {
+   "id": "date-ordinal-day",
+   "title": "Ordinal date (year and day)",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d{4}-(?:00[1-9]|0[1-9]\\d|[12]\\d\\d|3[0-5]\\d|36[0-6])$",
+   "flags": "m",
+   "text": "2026-001\n2026-366\n2026-367\n2026-000",
+   "matches": [
+    "2026-001",
+    "2026-366"
+   ],
+   "note": "Allows day 366 in common years."
+  },
+  {
+   "id": "date-month-year",
+   "title": "Month and year",
+   "use": "extract",
+   "flavor": "javascript",
+   "pattern": "\\b(?<month>0[1-9]|1[0-2])/(?<year>\\d\\d)\\b",
+   "flags": "",
+   "text": "Card expires 09/27, not 13/27.",
+   "matches": [
+    "09/27"
+   ],
+   "note": "Two-digit years are ambiguous about the century."
+  },
+  {
+   "id": "date-us-long",
+   "title": "Month name first",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<month>January|February|March|April|May|June|July|August|September|October|November|December) (?<day>\\d{1,2}), (?<year>\\d{4})\\b",
+   "flags": "",
+   "text": "Born July 4, 1976 and May 5, 2001.",
+   "matches": [
+    "July 4, 1976",
+    "May 5, 2001"
+   ],
+   "note": "Full English names with a comma."
+  },
+  {
+   "id": "time-offset",
+   "title": "UTC offset",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?:Z\\b|[+-](?:0\\d|1[0-4]):[0-5]\\d)",
+   "flags": "",
+   "text": "06:00Z, 07:00+05:30, 08:00-06:00",
+   "matches": [
+    "Z",
+    "+05:30",
+    "-06:00"
+   ],
+   "note": "Also matches a lone capital Z at the end of a word."
+  },
+  {
+   "id": "time-relative",
+   "title": "Relative time phrase",
+   "use": "find",
+   "flavor": "javascript",
+   "pattern": "\\b\\d+ (?:second|minute|hour|day|week|month|year)s? (?:ago|from now)\\b",
+   "flags": "i",
+   "text": "3 days ago, 1 hour from now, 5 minutes later",
+   "matches": [
+    "3 days ago",
+    "1 hour from now"
+   ],
+   "note": "Digits only, not \"a few days ago\"."
+  },
+  {
+   "id": "date-slash-iso",
+   "title": "Date with a consistent separator",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d{4}([-/.])(?:0[1-9]|1[0-2])\\1(?:0[1-9]|[12]\\d|3[01])$",
+   "flags": "m",
+   "text": "2026-12-24\n2026/12/24\n2026-12/24",
+   "matches": [
+    "2026-12-24",
+    "2026/12/24"
+   ],
+   "note": "Uses a backreference, so Go and Rust cannot run it."
+  },
+  {
+   "id": "time-cron",
+   "title": "Five-field cron line",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?:[\\d*/,-]+ ){4}[\\d*/,-]+$",
+   "flags": "m",
+   "text": "17 5 * * 1\n*/15 0-6 1,15 * *\n* * *\n@daily",
+   "matches": [
+    "17 5 * * 1",
+    "*/15 0-6 1,15 * *"
+   ],
+   "note": "Checks the shape, not the value ranges or names."
+  },
+  {
+   "id": "time-unix",
+   "title": "Unix timestamp in seconds",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b1\\d{9}\\b",
+   "flags": "",
+   "text": "ts=1798156800 id=12345 ms=1798156800000",
+   "matches": [
+    "1798156800"
+   ],
+   "note": "Covers 2001 to 2033."
+  },
+  {
+   "id": "date-decade",
+   "title": "Decades",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:19|20)\\d0['’]?s\\b",
+   "flags": "",
+   "text": "the 1990s, the 2020's and 1995",
+   "matches": [
+    "1990s",
+    "2020's"
+   ],
+   "note": "Four-digit form only."
   }
  ]
 }

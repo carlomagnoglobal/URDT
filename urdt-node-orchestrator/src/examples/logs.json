@@ -209,6 +209,144 @@
     "  |  "
    ],
    "note": "The matches are the separators; no quoted fields."
+  },
+  {
+   "id": "log-k8s",
+   "title": "Kubernetes log prefix",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<time>\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z) (?<stream>stdout|stderr) (?<tag>[FP]) ",
+   "flags": "m",
+   "text": "2026-12-24T01:02:03.5Z stdout F ready",
+   "matches": [
+    "2026-12-24T01:02:03.5Z stdout F "
+   ],
+   "note": "CRI format only."
+  },
+  {
+   "id": "log-duration-field",
+   "title": "Duration fields",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:duration|took|elapsed)[=: ]+(?<value>\\d+(?:\\.\\d+)?)\\s?(?<unit>ms|s)\\b",
+   "flags": "i",
+   "text": "took 3.5s, duration=12ms, elapsed: 9",
+   "matches": [
+    "took 3.5s",
+    "duration=12ms"
+   ],
+   "note": "Needs a unit."
+  },
+  {
+   "id": "log-exception",
+   "title": "Java exception names",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:[a-z]+\\.)+[A-Z]\\w*(?:Exception|Error)\\b",
+   "flags": "",
+   "text": "java.io.IOException: x; a.b.OutOfMemoryError",
+   "matches": [
+    "java.io.IOException",
+    "a.b.OutOfMemoryError"
+   ],
+   "note": "Needs a package prefix."
+  },
+  {
+   "id": "log-oom",
+   "title": "Out-of-memory messages",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:OutOfMemoryError|Out of memory|OOMKilled)\\b",
+   "flags": "i",
+   "text": "pod OOMKilled; kernel: Out of memory: x",
+   "matches": [
+    "OOMKilled",
+    "Out of memory"
+   ],
+   "note": "A few common spellings."
+  },
+  {
+   "id": "log-git-log",
+   "title": "Commit lines from git log",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<hash>[0-9a-f]{7,40}) (?<subject>.+)$",
+   "flags": "m",
+   "text": "5cb88a9 Merge docker\nnot a commit",
+   "matches": [
+    "5cb88a9 Merge docker"
+   ],
+   "note": "The one-line format."
+  },
+  {
+   "id": "log-journal-unit",
+   "title": "systemd unit names",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[\\w@-]+\\.(?:service|timer|socket|mount)\\b",
+   "flags": "",
+   "text": "Started nginx.service and backup.timer.",
+   "matches": [
+    "nginx.service",
+    "backup.timer"
+   ],
+   "note": "Four unit types."
+  },
+  {
+   "id": "log-percent-disk",
+   "title": "Nearly full disks",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:9\\d|100)%",
+   "flags": "",
+   "text": "/ 45% /var 93% /tmp 100%",
+   "matches": [
+    "93%",
+    "100%"
+   ],
+   "note": "Any percentage from 90 counts."
+  },
+  {
+   "id": "log-ip-first",
+   "title": "Client address at line start",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<ip>\\d{1,3}(?:\\.\\d{1,3}){3})\\b",
+   "flags": "m",
+   "text": "203.0.113.9 - GET\nhost 10.0.0.1\n198.51.100.2 x",
+   "matches": [
+    "203.0.113.9",
+    "198.51.100.2"
+   ],
+   "note": "IPv4 only."
+  },
+  {
+   "id": "log-multiline-start",
+   "title": "Lines that start a new record",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^\\d{4}-\\d\\d-\\d\\d[ T]\\d\\d:\\d\\d:\\d\\d",
+   "flags": "m",
+   "text": "2026-12-24 10:00:00 a\n  at x\n2026-12-24T10:00:01 b",
+   "matches": [
+    "2026-12-24 10:00:00",
+    "2026-12-24T10:00:01"
+   ],
+   "note": "Use it to group stack traces."
+  },
+  {
+   "id": "log-levels-bracket",
+   "title": "Level in brackets",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\[(?<level>debug|info|notice|warn|error|crit)\\]",
+   "flags": "",
+   "text": "[error] 12#0: x [notice] y [ok]",
+   "matches": [
+    "[error]",
+    "[notice]"
+   ],
+   "note": "nginx-style names."
   }
  ]
 }

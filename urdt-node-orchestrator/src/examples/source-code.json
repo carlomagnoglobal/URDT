@@ -211,6 +211,144 @@
     "(a(b), c)"
    ],
    "note": "Recursion: only some engines can express it."
+  },
+  {
+   "id": "code-go-func",
+   "title": "Go function names",
+   "use": "extract",
+   "flavor": "go",
+   "pattern": "^func (?:\\([^)]*\\) )?(?P<name>\\w+)",
+   "flags": "m",
+   "text": "func main() {\nfunc (s *S) Run() {\n// func x",
+   "matches": [
+    "func main",
+    "func (s *S) Run"
+   ],
+   "note": "No generics in receivers with parentheses."
+  },
+  {
+   "id": "code-rust-fn",
+   "title": "Rust functions",
+   "use": "extract",
+   "flavor": "rust",
+   "pattern": "^\\s*(?:pub(?:\\([^)]*\\))? )?(?:async )?fn (?P<name>\\w+)",
+   "flags": "m",
+   "text": "pub fn a()\n  async fn b()\nlet fn_x = 1;",
+   "matches": [
+    "pub fn a",
+    "  async fn b"
+   ],
+   "note": "Not const or unsafe functions."
+  },
+  {
+   "id": "code-java-class",
+   "title": "Java type declarations",
+   "use": "extract",
+   "flavor": "java",
+   "pattern": "\\b(?:class|interface|enum|record) (?<name>[A-Z]\\w*)",
+   "flags": "",
+   "text": "public class Main; record P(int x)",
+   "matches": [
+    "class Main",
+    "record P"
+   ],
+   "note": "Also matches inside comments."
+  },
+  {
+   "id": "code-css-class",
+   "title": "CSS class selectors",
+   "use": "find",
+   "flavor": "javascript",
+   "pattern": "\\.(?!\\d)[\\w-]+(?=[^{}]*\\{)",
+   "flags": "",
+   "text": ".card .title { margin: .5em }",
+   "matches": [
+    ".card",
+    ".title"
+   ],
+   "note": "Not a CSS parser."
+  },
+  {
+   "id": "code-semver-dep",
+   "title": "Dependency versions in JSON",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\"(?<name>[@\\w/.-]+)\":\\s*\"(?<range>[~^]?\\d+\\.\\d+\\.\\d+)\"",
+   "flags": "",
+   "text": "{\"commander\": \"^11.1.0\", \"name\": \"x\"}",
+   "matches": [
+    "\"commander\": \"^11.1.0\""
+   ],
+   "note": "Simple ranges only."
+  },
+  {
+   "id": "code-magic-number",
+   "title": "Numbers compared directly",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<=[=<>]=|[<>] )\\s*\\d{2,}",
+   "flags": "",
+   "text": "if (x >= 100 && y == 42) z = 7;",
+   "matches": [
+    " 100",
+    " 42"
+   ],
+   "note": "Needs lookbehind."
+  },
+  {
+   "id": "code-empty-catch",
+   "title": "Empty catch blocks",
+   "use": "find",
+   "flavor": "javascript",
+   "pattern": "catch\\s*(?:\\([^)]*\\))?\\s*\\{\\s*\\}",
+   "flags": "",
+   "text": "try {} catch (e) {  } catch { log() }",
+   "matches": [
+    "catch (e) {  }"
+   ],
+   "note": "A block holding a comment is not empty."
+  },
+  {
+   "id": "code-trailing-comma",
+   "title": "Trailing commas before a closer",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": ",(?=\\s*[\\]}])",
+   "flags": "",
+   "text": "[1,2,] {\"a\":1,\n}",
+   "matches": [
+    ",",
+    ","
+   ],
+   "note": "Also matches inside strings."
+  },
+  {
+   "id": "code-shell-var",
+   "title": "Shell variable uses",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\$(?:\\{(?<braced>\\w+)[^}]*\\}|(?<plain>[A-Za-z_]\\w*))",
+   "flags": "",
+   "text": "$HOME/${USER:-x} costs $5",
+   "matches": [
+    "$HOME",
+    "${USER:-x}"
+   ],
+   "note": "Skips positional and special variables."
+  },
+  {
+   "id": "code-decorator",
+   "title": "Python decorators",
+   "use": "extract",
+   "flavor": "python",
+   "pattern": "^[ \\t]*@(?P<name>[\\w.]+)",
+   "flags": "m",
+   "text": "@property\n  @app.route(\"/\")\na @ b",
+   "matches": [
+    "@property",
+    "  @app.route"
+   ],
+   "note": "Only at the start of a line."
   }
  ]
 }

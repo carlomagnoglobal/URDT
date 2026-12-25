@@ -207,6 +207,139 @@
     "Correct-Horse-9"
    ],
    "note": "Length matters more than these rules; check breach lists too."
+  },
+  {
+   "id": "id-nanoid",
+   "title": "Short random id",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[A-Za-z0-9_-]{21}$",
+   "flags": "m",
+   "text": "V1StGXR8_Z5jdHi6B-myT\nshort\nhas space here 1234567",
+   "matches": [
+    "V1StGXR8_Z5jdHi6B-myT"
+   ],
+   "note": "Length 21 only."
+  },
+  {
+   "id": "id-ulid",
+   "title": "ULID",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+   "flags": "m",
+   "text": "01ARZ3NDEKTSV4RRFFQ69G5FAV\n81ARZ3NDEKTSV4RRFFQ69G5FAV\nabc",
+   "matches": [
+    "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+   ],
+   "note": "Upper case only."
+  },
+  {
+   "id": "id-doi",
+   "title": "DOI",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b10\\.\\d{4,9}/[-._;()/:A-Za-z0-9]+[A-Za-z0-9]",
+   "flags": "",
+   "text": "See 10.1000/xyz123. Not 10.1/a",
+   "matches": [
+    "10.1000/xyz123"
+   ],
+   "note": "Drops a final closing parenthesis."
+  },
+  {
+   "id": "id-orcid",
+   "title": "ORCID iD",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b\\d{4}-\\d{4}-\\d{4}-\\d{3}[\\dX]\\b",
+   "flags": "",
+   "text": "ORCID 0000-0002-1825-0097",
+   "matches": [
+    "0000-0002-1825-0097"
+   ],
+   "note": "Does not verify the check digit."
+  },
+  {
+   "id": "id-docker-tag",
+   "title": "Container image reference",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?:(?<registry>[\\w.-]+\\.[a-z]+(?::\\d+)?)/)?(?<repo>[a-z0-9._/-]+):(?<tag>[\\w.-]+)$",
+   "flags": "m",
+   "text": "carlomagnoglobal/lis:dk-urdt-playground\nghcr.io/a/b:1.2\nnginx",
+   "matches": [
+    "carlomagnoglobal/lis:dk-urdt-playground",
+    "ghcr.io/a/b:1.2"
+   ],
+   "note": "No digests."
+  },
+  {
+   "id": "id-git-branch",
+   "title": "Git branch name, practical rules",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?!/|.*(?://|\\.\\.|@\\{))[^\\x20\\n~^:?*\\[\\\\]+(?<![/.])$",
+   "flags": "m",
+   "text": "main\nfeature/x-1\nbad..name\nends/\nhas space",
+   "matches": [
+    "main",
+    "feature/x-1"
+   ],
+   "note": "Not the full rules of git check-ref-format."
+  },
+  {
+   "id": "id-imei",
+   "title": "IMEI shape",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d{15}$",
+   "flags": "m",
+   "text": "490154203237518\n12345\n49015420323751X",
+   "matches": [
+    "490154203237518"
+   ],
+   "note": "Does not verify the Luhn digit."
+  },
+  {
+   "id": "id-hex-32",
+   "title": "MD5-length hex digest",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[a-f0-9]{32}\\b",
+   "flags": "i",
+   "text": "sum d41d8cd98f00b204e9800998ecf8427e file",
+   "matches": [
+    "d41d8cd98f00b204e9800998ecf8427e"
+   ],
+   "note": "Cannot tell an MD5 from any other 32 hex digits."
+  },
+  {
+   "id": "id-sha256",
+   "title": "SHA-256 digest",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "sha256:(?<digest>[a-f0-9]{64})\\b",
+   "flags": "",
+   "text": "pin sha256:abababababababababababababababababababababababababababababababab here",
+   "matches": [
+    "sha256:abababababababababababababababababababababababababababababababab"
+   ],
+   "note": "Only with the sha256: prefix."
+  },
+  {
+   "id": "id-hashid-prefix",
+   "title": "Prefixed object ids",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<kind>usr|org|inv)_(?<id>[A-Za-z0-9]{8,})\\b",
+   "flags": "",
+   "text": "usr_8fKq2LmZ paid inv_00012345x",
+   "matches": [
+    "usr_8fKq2LmZ",
+    "inv_00012345x"
+   ],
+   "note": "A made-up naming scheme to adapt."
   }
  ]
 }
