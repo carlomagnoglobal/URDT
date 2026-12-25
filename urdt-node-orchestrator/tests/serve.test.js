@@ -48,7 +48,7 @@ test('serves the snippet module the page imports', async () => {
 test('serves the example library, filtered by the query', async () => {
   const res = await call('/api/examples?category=logs&use=extract');
   const body = JSON.parse(res.body);
-  assert.equal(body.categories.length, 12);
+  assert.equal(body.categories.length, 20);
   assert.ok(body.examples.length);
   assert.ok(body.examples.every((e) => e.category === 'logs' && e.use === 'extract'));
 });

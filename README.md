@@ -35,7 +35,9 @@ change the port.
 
 ## Examples
 
-300 original patterns in 12 categories: dates and times, numbers and money,
+420 original patterns in 20 categories: everyday basics,
+passwords and form input, names and addresses, HTML and Markdown, SQL, DevOps,
+social media and chat, colors and CSS, dates and times, numbers and money,
 identifiers, web and network, email and phone, files and paths, logs, source
 code, text cleanup, data formats, security scanning and Unicode. Each has a use
 (`validate`, `extract`, `find` or `split`), sample text, expected matches and a

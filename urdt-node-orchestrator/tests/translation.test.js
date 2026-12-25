@@ -252,3 +252,12 @@ test('a lookbehind with alternatives of different widths keeps its meaning in py
     assert.deepEqual(got.matches.map((m) => m.index), wanted.matches.map((m) => m.index), pattern);
   }
 });
+
+test('a word boundary keeps its Unicode meaning in java', async () => {
+  const pattern = '\\b\\p{L}+\\b';
+  const target = 'the café, naïve';
+  const wanted = await runEngine('pcre2', { pattern, target });
+  const translated = translatePattern(pattern, 'pcre2', 'java');
+  const got = await runEngine('java', { pattern: translated.pattern, flags: translated.flags, target });
+  assert.deepEqual(got.matches.map((m) => m.value), wanted.matches.map((m) => m.value));
+});

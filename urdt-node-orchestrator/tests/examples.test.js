@@ -39,8 +39,8 @@ test('support.json matches the engines (node scripts/measure-examples.js)', asyn
 });
 
 test('filters by category, use and search words', () => {
-  assert.equal(EXAMPLE_CATEGORIES.length, 12);
-  assert.ok(all.length >= 300);
+  assert.equal(EXAMPLE_CATEGORIES.length, 20);
+  assert.ok(all.length >= 420);
   assert.ok(listExamples({ category: 'logs', use: 'extract' }).every((e) => e.category === 'logs' && e.use === 'extract'));
   assert.ok(listExamples({ search: 'iso date' }).some((e) => e.id === 'date-iso'));
   assert.equal(getExample('nope'), null);

@@ -1,0 +1,213 @@
+{
+ "category": "sql",
+ "title": "SQL and databases",
+ "examples": [
+  {
+   "id": "sql-select-columns",
+   "title": "Columns of a SELECT",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\bSELECT\\s+(?<columns>[\\s\\S]+?)\\s+FROM\\b",
+   "flags": "i",
+   "text": "select id, name from users",
+   "matches": [
+    "select id, name from"
+   ],
+   "note": "Not a SQL parser."
+  },
+  {
+   "id": "sql-tables",
+   "title": "Tables after FROM or JOIN",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:FROM|JOIN)\\s+(?<table>[\\w.]+)",
+   "flags": "i",
+   "text": "FROM a JOIN db.b ON 1",
+   "matches": [
+    "FROM a",
+    "JOIN db.b"
+   ],
+   "note": "Quoted names are skipped."
+  },
+  {
+   "id": "sql-line-comment",
+   "title": "SQL line comments",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "--.*$",
+   "flags": "m",
+   "text": "SELECT 1 -- one\n-- two",
+   "matches": [
+    "-- one",
+    "-- two"
+   ],
+   "note": "Also matches inside strings."
+  },
+  {
+   "id": "sql-block-comment",
+   "title": "SQL block comments",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "/\\*[\\s\\S]*?\\*/",
+   "flags": "",
+   "text": "a /* x */ b /*\ny*/",
+   "matches": [
+    "/* x */",
+    "/*\ny*/"
+   ],
+   "note": "No nesting."
+  },
+  {
+   "id": "sql-string",
+   "title": "Single-quoted strings",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "'(?:[^']|'')*'",
+   "flags": "",
+   "text": "name = 'O''Neil' or x = ''",
+   "matches": [
+    "'O''Neil'",
+    "''"
+   ],
+   "note": "Standard doubling; not backslash escapes."
+  },
+  {
+   "id": "sql-named-params",
+   "title": "Named parameters",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<![:\\w]):[A-Za-z_]\\w*",
+   "flags": "",
+   "text": "where id = :id and t::text = :name",
+   "matches": [
+    ":id",
+    ":name"
+   ],
+   "note": "Skips PostgreSQL casts."
+  },
+  {
+   "id": "sql-positional-params",
+   "title": "Numbered parameters",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\$[1-9]\\d*",
+   "flags": "",
+   "text": "a=$1 and b=$12, cost $0",
+   "matches": [
+    "$1",
+    "$12"
+   ],
+   "note": "PostgreSQL style."
+  },
+  {
+   "id": "sql-dangerous",
+   "title": "Statements that destroy data",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:DROP\\s+(?:TABLE|DATABASE)|TRUNCATE)\\b",
+   "flags": "i",
+   "text": "drop table x; TRUNCATE y; dropped",
+   "matches": [
+    "drop table",
+    "TRUNCATE"
+   ],
+   "note": "A review aid, not a safeguard."
+  },
+  {
+   "id": "sql-delete-no-where",
+   "title": "DELETE without WHERE",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\bDELETE\\s+FROM\\s+\\w+\\s*;",
+   "flags": "i",
+   "text": "DELETE FROM a; DELETE FROM b WHERE id=1;",
+   "matches": [
+    "DELETE FROM a;"
+   ],
+   "note": "Needs the semicolon."
+  },
+  {
+   "id": "sql-identifier",
+   "title": "Unquoted identifier",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[A-Za-z_]\\w{0,62}$",
+   "flags": "m",
+   "text": "user_id\n1abc\nmy-table\n_x",
+   "matches": [
+    "user_id",
+    "_x"
+   ],
+   "note": "Reserved words are not checked."
+  },
+  {
+   "id": "sql-split-statements",
+   "title": "Split statements",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": ";\\s*",
+   "flags": "",
+   "text": "a; b;c",
+   "matches": [
+    "; ",
+    ";"
+   ],
+   "note": "Breaks on semicolons inside strings."
+  },
+  {
+   "id": "sql-postgres-url",
+   "title": "Database connection URL",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<scheme>postgres(?:ql)?|mysql)://(?<user>[^:@/\\s]+)(?::(?<password>[^@/\\s]*))?@(?<host>[^:/\\s]+)(?::(?<port>\\d+))?/(?<db>\\w+)",
+   "flags": "",
+   "text": "postgres://app:example@db:5432/shop",
+   "matches": [
+    "postgres://app:example@db:5432/shop"
+   ],
+   "note": "The sample password is a placeholder."
+  },
+  {
+   "id": "sql-mongo-id",
+   "title": "MongoDB ObjectId",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[a-f\\d]{24}$",
+   "flags": "im",
+   "text": "507f1f77bcf86cd799439011\n507f1f77\nzz7f1f77bcf86cd799439011",
+   "matches": [
+    "507f1f77bcf86cd799439011"
+   ],
+   "note": "Any 24 hex digits."
+  },
+  {
+   "id": "sql-like-wildcards",
+   "title": "Characters to escape for LIKE",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[%_\\\\]",
+   "flags": "",
+   "text": "50%_a\\b",
+   "matches": [
+    "%",
+    "_",
+    "\\"
+   ],
+   "note": "Use a parameter as well."
+  },
+  {
+   "id": "sql-migration-name",
+   "title": "Numbered migration files",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<version>\\d{3,14})_(?<name>[a-z0-9_]+)\\.sql$",
+   "flags": "m",
+   "text": "001_init.sql\n20261224_add_users.sql\ninit.sql",
+   "matches": [
+    "001_init.sql",
+    "20261224_add_users.sql"
+   ],
+   "note": "One common naming style."
+  }
+ ]
+}

@@ -1,0 +1,215 @@
+{
+ "category": "addresses",
+ "title": "Names and addresses",
+ "examples": [
+  {
+   "id": "addr-us-zip",
+   "title": "US ZIP code",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d{5}(?:-\\d{4})?$",
+   "flags": "m",
+   "text": "78701\n78701-1234\n7870\n787011",
+   "matches": [
+    "78701",
+    "78701-1234"
+   ],
+   "note": "Does not check that the code exists."
+  },
+  {
+   "id": "addr-ca-postal",
+   "title": "Canadian postal code",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[ABCEGHJ-NPRSTVXY]\\d[ABCEGHJ-NPRSTV-Z] ?\\d[ABCEGHJ-NPRSTV-Z]\\d$",
+   "flags": "m",
+   "text": "K1A 0B1\nH2X1Y4\nD1A 1A1",
+   "matches": [
+    "K1A 0B1",
+    "H2X1Y4"
+   ],
+   "note": "Upper case only."
+  },
+  {
+   "id": "addr-uk-postcode",
+   "title": "UK postcode",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2}$",
+   "flags": "m",
+   "text": "SW1A 1AA\nM1 1AE\nSW1A",
+   "matches": [
+    "SW1A 1AA",
+    "M1 1AE"
+   ],
+   "note": "Shape only."
+  },
+  {
+   "id": "addr-mx-postal",
+   "title": "Mexican postal code",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d{5}$",
+   "flags": "m",
+   "text": "72000\n01000\n7200",
+   "matches": [
+    "72000",
+    "01000"
+   ],
+   "note": "Same shape as a US ZIP."
+  },
+  {
+   "id": "addr-br-cep",
+   "title": "Brazilian CEP",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d{5}-?\\d{3}$",
+   "flags": "m",
+   "text": "01310-100\n01310100\n1310-100",
+   "matches": [
+    "01310-100",
+    "01310100"
+   ],
+   "note": "Shape only."
+  },
+  {
+   "id": "addr-nl-postcode",
+   "title": "Dutch postcode",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[1-9]\\d{3} ?[A-Z]{2}$",
+   "flags": "m",
+   "text": "1012 AB\n0012 AB\n3511CE",
+   "matches": [
+    "1012 AB",
+    "3511CE"
+   ],
+   "note": "A few letter pairs are not issued."
+  },
+  {
+   "id": "addr-jp-postal",
+   "title": "Japanese postal code",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "〒?\\b\\d{3}-\\d{4}\\b",
+   "flags": "",
+   "text": "〒100-0001 and 12-3456",
+   "matches": [
+    "〒100-0001"
+   ],
+   "note": "Also matches some phone fragments."
+  },
+  {
+   "id": "addr-street",
+   "title": "US street line",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<number>\\d+) (?<street>(?:[A-Z][a-z]+ )+)(?<type>St|Ave|Rd|Blvd|Dr|Ln)\\b\\.?",
+   "flags": "",
+   "text": "Visit 221 Baker St. or 10 North Main Ave today",
+   "matches": [
+    "221 Baker St.",
+    "10 North Main Ave"
+   ],
+   "note": "Addresses are far more varied than this."
+  },
+  {
+   "id": "addr-po-box",
+   "title": "Post office box",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\bP\\.?\\s?O\\.?\\s?Box\\s+\\d+\\b",
+   "flags": "i",
+   "text": "PO Box 12, P.O. Box 7, box 9",
+   "matches": [
+    "PO Box 12",
+    "P.O. Box 7"
+   ],
+   "note": "English forms only."
+  },
+  {
+   "id": "addr-apartment",
+   "title": "Apartment or suite number",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?:\\b(?:Apt|Suite|Unit)\\.?|#)\\s?\\d+[A-Z]?\\b",
+   "flags": "i",
+   "text": "12 Elm St Apt 4B, Suite 200, #7",
+   "matches": [
+    "Apt 4B",
+    "Suite 200",
+    "#7"
+   ],
+   "note": "A lone # number may mean something else."
+  },
+  {
+   "id": "addr-us-state",
+   "title": "US state abbreviation before a ZIP",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<state>[A-Z]{2}) (?<zip>\\d{5})\\b",
+   "flags": "",
+   "text": "Austin, TX 78701; ID 12",
+   "matches": [
+    "TX 78701"
+   ],
+   "note": "Any two capitals are accepted."
+  },
+  {
+   "id": "addr-name-parts",
+   "title": "First and last name",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<first>\\p{Lu}[\\p{Ll}]+) (?<last>\\p{Lu}[\\p{Ll}]+)$",
+   "flags": "m",
+   "text": "Ana López\nbob smith\nMary Jane Watson",
+   "matches": [
+    "Ana López"
+   ],
+   "note": "Many real names do not fit two words."
+  },
+  {
+   "id": "addr-title",
+   "title": "Names with a title",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:Mr|Mrs|Ms|Dr|Prof)\\.? [A-Z][a-z]+",
+   "flags": "",
+   "text": "Dr. Silva met Ms Chen and drum Bob",
+   "matches": [
+    "Dr. Silva",
+    "Ms Chen"
+   ],
+   "note": "English titles only."
+  },
+  {
+   "id": "addr-country-code",
+   "title": "Two-letter country code in brackets",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\((?<code>[A-Z]{2})\\)",
+   "flags": "",
+   "text": "Lima (PE), Oslo (NO), (abc)",
+   "matches": [
+    "(PE)",
+    "(NO)"
+   ],
+   "note": "Does not check the ISO list."
+  },
+  {
+   "id": "addr-split-lines",
+   "title": "Split an address on commas",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": ",\\s*",
+   "flags": "",
+   "text": "1 Main St, Springfield,IL, USA",
+   "matches": [
+    ", ",
+    ",",
+    ", "
+   ],
+   "note": "The matches are the separators."
+  }
+ ]
+}
