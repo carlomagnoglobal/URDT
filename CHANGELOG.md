@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-24)
 
 The first release of `@urdt/core`: write a regular expression once, and run,
 validate, translate and explain it on the real engines of thirteen flavors.

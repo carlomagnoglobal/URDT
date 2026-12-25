@@ -164,3 +164,6 @@ urdt-node-orchestrator/engines/icu/urdt-icu
 urdt-node-orchestrator/engines/go/urdt-go.wasm
 urdt-node-orchestrator/engines/pcre2/urdt-pcre2.wasm
 urdt-node-orchestrator/engines/posix/urdt-posix.wasm
+
+# Obsidian vault settings
+.obsidian/
