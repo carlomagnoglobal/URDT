@@ -1,0 +1,17 @@
+# keep secrets, logs, dependencies and build outputs out of the build context
+.git
+.github
+.obsidian
+**/.env*
+**/*.key
+**/*.pem
+**/*.log
+**/node_modules
+**/target
+urdt-node-orchestrator/native
+urdt-node-orchestrator/engines/dotnet/bin
+urdt-node-orchestrator/engines/dotnet/obj
+urdt-node-orchestrator/engines/java/out
+urdt-node-orchestrator/engines/cpp/urdt-cpp
+urdt-node-orchestrator/engines/icu/urdt-icu
+urdt-node-orchestrator/engines/**/*.wasm
