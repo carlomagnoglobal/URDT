@@ -48,6 +48,14 @@ urdt examples --category logs --use extract   # or --search timestamp
 urdt examples log-access -F all               # run one on every flavor
 ```
 
+The JSON files in `src/examples/` are the shipped examples. Set
+`URDT_EXAMPLES_DB` to a SQLite file (the Docker image does) and they are kept
+there, and the playground gets a menu under **Examples** to add, edit, delete and
+restore them. Shipped examples follow the JSON files on upgrade; your own and
+your edits are kept. Without the variable, as in the npm package, the examples
+are read-only. There is no login: anyone who can open the playground can change
+them.
+
 Every example is tested on its own flavor's engine. Not all of them work
 everywhere: `src/examples/support.json` records, for each one, the flavors that
 cannot express it and those that give different matches. It is re-measured by

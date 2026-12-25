@@ -118,6 +118,12 @@ code, .code { font-family: var(--mono); font-size: 13px; }
 #example-list button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 #example-list small { color: var(--muted); }
 #example-note { margin-top: 10px; }
+#example-manage { margin: 10px 0 2px; }
+#example-manage button { cursor: pointer; }
+#example-form { display: grid; gap: 8px; margin-top: 8px; }
+#example-form input { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+#example-form .wide { flex: 1; min-width: 200px; }
+#example-status { color: var(--muted); font-size: 13px; }
 .empty-state { color: var(--muted); padding: 24px; text-align: center; }
 footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
 @media (max-width: 520px) {
@@ -145,6 +151,30 @@ footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
     </div>
     <ul id="example-list"></ul>
     <div id="example-note" class="note" hidden></div>
+    <div id="example-manage" hidden>
+      <div class="row" role="toolbar" aria-label="Manage examples">
+        <button type="button" class="ghost" id="example-new">New from editor</button>
+        <button type="button" class="ghost" id="example-edit">Edit selected</button>
+        <button type="button" class="ghost" id="example-delete">Delete selected</button>
+        <button type="button" class="ghost" id="example-reset">Reset to shipped</button>
+        <label class="field">Restore deleted <select id="example-removed"></select></label>
+        <span id="example-status" aria-live="polite"></span>
+      </div>
+      <form id="example-form" hidden>
+        <div class="row">
+          <label class="field">Id <input name="id" required pattern="[a-z0-9][a-z0-9\-]{0,63}" placeholder="my-example"></label>
+          <label class="field wide">Title <input name="title" required maxlength="120"></label>
+          <label class="field">Category <select name="category"></select></label>
+          <label class="field">Use <select name="use"></select></label>
+        </div>
+        <label class="field">Note: what it does not cover <input name="note" maxlength="1000"></label>
+        <div class="row">
+          <button type="submit" class="ghost">Save</button>
+          <button type="button" class="ghost" id="example-cancel">Cancel</button>
+          <span style="color:var(--muted);font-size:13px">The pattern, flavor, flags and test text are taken from the editor below.</span>
+        </div>
+      </form>
+    </div>
   </details>
 
   <section class="editor" aria-label="Pattern">
@@ -500,6 +530,111 @@ function renderExamples() {
     button.addEventListener('click', () => loadExample(e));
     return el('li', {}, button);
   }));
+  syncManage();
+}
+
+// --- Managing examples (only when the server can store changes) ------------
+let formMode = null; // 'new' or 'edit'
+let deleteArmed = false;
+const selected = () => examples.find((e) => e.id === chosen);
+
+function syncManage() {
+  const e = selected();
+  $('example-edit').disabled = !e;
+  $('example-delete').disabled = !e;
+  $('example-reset').disabled = e?.origin !== 'edited';
+  deleteArmed = false;
+  $('example-delete').textContent = 'Delete selected';
+}
+
+const say = (message) => { $('example-status').textContent = message; };
+
+async function change(method, path, body) {
+  const res = await fetch(`/api/examples${path}`, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? res.statusText);
+  return data;
+}
+
+async function attempt(work) {
+  say('Working…');
+  try {
+    say(await work());
+  } catch (err) {
+    say(err.message);
+  }
+}
+
+function openForm(mode) {
+  const form = $('example-form');
+  const e = mode === 'edit' ? selected() : null;
+  formMode = mode;
+  form.reset();
+  form.elements.id.readOnly = mode === 'edit';
+  if (e) for (const key of ['id', 'title', 'category', 'use', 'note']) form.elements[key].value = e[key];
+  form.hidden = false;
+  say('');
+  form.elements[mode === 'edit' ? 'title' : 'id'].focus();
+}
+
+function setUpManage(categories, uses) {
+  const form = $('example-form');
+  form.elements.category.replaceChildren(...categories.map((c) => el('option', { value: c.id, text: c.title })));
+  form.elements.use.replaceChildren(...uses.map((u) => el('option', { value: u, text: u })));
+  $('example-new').addEventListener('click', () => openForm('new'));
+  $('example-edit').addEventListener('click', () => openForm('edit'));
+  $('example-cancel').addEventListener('click', () => { form.hidden = true; });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(form));
+    const body = { ...fields, flavor: state.source, flags: [...state.flags].sort().join(''), pattern: $('pattern').value, text: $('target').value };
+    attempt(async () => {
+      const { example } = formMode === 'edit' ? await change('PUT', `/${fields.id}`, body) : await change('POST', '', body);
+      form.hidden = true;
+      chosen = example.id;
+      await refreshExamples();
+      return `Saved ${example.id}: ${example.matches.length} match${example.matches.length === 1 ? '' : 'es'}.`;
+    });
+  });
+  // Two clicks, so nothing is deleted by accident.
+  $('example-delete').addEventListener('click', () => {
+    if (!deleteArmed) {
+      deleteArmed = true;
+      $('example-delete').textContent = `Click again to delete ${chosen}`;
+      return;
+    }
+    const id = chosen;
+    attempt(async () => {
+      await change('DELETE', `/${id}`);
+      chosen = null;
+      form.hidden = true;
+      $('example-note').hidden = true;
+      await refreshExamples();
+      return `Deleted ${id}.`;
+    });
+  });
+  const restore = (id) => attempt(async () => {
+    const { example } = await change('POST', `/${id}/restore`, {});
+    await refreshExamples();
+    loadExample(examples.find((e) => e.id === example.id));
+    return `Restored ${id}.`;
+  });
+  $('example-reset').addEventListener('click', () => restore(chosen));
+  $('example-removed').addEventListener('change', () => { if ($('example-removed').value) restore($('example-removed').value); });
+}
+
+async function refreshExamples() {
+  const body = await (await fetch('/api/examples')).json();
+  examples = body.examples;
+  $('example-manage').hidden = !body.editable;
+  $('example-removed').replaceChildren(el('option', { value: '', text: body.removed.length ? `${body.removed.length} deleted` : 'none' }),
+    ...body.removed.map((e) => el('option', { value: e.id, text: e.title })));
+  renderExamples();
+  return body;
 }
 
 function loadExample(e) {
@@ -520,8 +655,8 @@ function loadExample(e) {
 }
 
 async function setUpExamples() {
-  const body = await (await fetch('/api/examples')).json();
-  examples = body.examples;
+  const body = await refreshExamples();
+  setUpManage(body.categories, body.uses);
   const options = (all, entries) => [el('option', { value: '', text: all }), ...entries.map(([value, text]) => el('option', { value, text }))];
   $('example-category').replaceChildren(...options('All categories', body.categories.map((c) => [c.id, c.title])));
   $('example-use').replaceChildren(...options('All uses', body.uses.map((u) => [u, u])));

@@ -10,6 +10,9 @@ services:
       - "127.0.0.1:4870:4870"
     init: true
     read_only: true
+    volumes:
+      # Added, edited and deleted examples live here.
+      - examples:/data
     tmpfs:
       - /tmp
     cap_drop: [ALL]
@@ -19,6 +22,10 @@ services:
     pids_limit: 256
     restart: unless-stopped
     networks: [dk-urdt]
+
+volumes:
+  examples:
+    name: dk-urdt-examples
 
 networks:
   dk-urdt:

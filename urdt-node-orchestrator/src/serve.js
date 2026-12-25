@@ -5,6 +5,11 @@
 //   GET  /snippets.js  the code-snippet module the page imports (src/snippets.js)
 //   GET  /api/flavors  flavors and the flags each one supports
 //   GET  /api/examples the example library; ?category= &use= &search= filter it
+//   With URDT_EXAMPLES_DB set, it can also be changed:
+//   POST   /api/examples               add
+//   PUT    /api/examples/<id>          replace
+//   DELETE /api/examples/<id>          delete (a shipped one is only hidden)
+//   POST   /api/examples/<id>/restore  put a shipped one back
 //   POST /api/request  a JSON request, or an array of them (see request.js)
 //
 // It listens on 127.0.0.1 by default, since it runs engines for whoever calls
@@ -16,7 +21,10 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { FLAVORS, FLAG_SUPPORT, MATCH_TIMEOUT_MS } from './engines/common.js';
 import { handleRequests } from './request.js';
-import { EXAMPLE_CATEGORIES, USES, listExamples } from './examples/index.js';
+import {
+  EXAMPLE_CATEGORIES, USES, examplesEditable, getExample, listExamples, removeExample, removedExamples, restoreExample, saveExample,
+} from './examples/index.js';
+import { prepareExample } from './examples/manage.js';
 
 const PAGE = new URL('./playground/index.html', import.meta.url);
 const SNIPPETS = new URL('./snippets.js', import.meta.url);
@@ -57,6 +65,38 @@ function hostName(header = '') {
   return header.startsWith('[') ? header.slice(0, header.indexOf(']') + 1) : header.split(':')[0];
 }
 
+// Changes to the library. PUT and DELETE always need a CORS preflight, which is
+// never answered; POST must be JSON for the same reason.
+async function changeExample(req, res, id, restore) {
+  if (!examplesEditable) return send(res, 403, { error: 'examples are read-only; set URDT_EXAMPLES_DB to change them' });
+  if (req.method !== 'DELETE' && !(req.headers['content-type'] ?? '').startsWith('application/json')) {
+    return send(res, 415, { error: 'content-type must be application/json' });
+  }
+  if (restore && req.method === 'POST') {
+    const example = restoreExample(id);
+    return example ? send(res, 200, { example }) : send(res, 404, { error: 'not a shipped example' });
+  }
+  if (req.method === 'DELETE' && id && !restore) {
+    return removeExample(id) ? send(res, 200, { removed: id }) : send(res, 404, { error: 'no such example' });
+  }
+  const adding = req.method === 'POST' && !id;
+  if (!adding && !(req.method === 'PUT' && id && !restore)) return send(res, 405, { error: 'method not allowed' });
+  let input;
+  try {
+    input = JSON.parse(await readBody(req));
+  } catch (err) {
+    return send(res, err.status ?? 400, { error: err.status ? err.message : 'body is not valid JSON' });
+  }
+  const { example, problem } = await prepareExample(adding ? input : { ...input, id });
+  if (problem) return send(res, 400, { error: problem });
+  // Checked after the await, so two requests cannot both add the same id.
+  if (adding && (getExample(example.id) || removedExamples().some((e) => e.id === example.id))) {
+    return send(res, 409, { error: `there is already an example with the id '${example.id}'` });
+  }
+  if (!adding && !getExample(id)) return send(res, 404, { error: 'no such example' });
+  return send(res, adding ? 201 : 200, { example: saveExample(example) });
+}
+
 export function createPlaygroundHandler({ allowedHosts = LOCAL_HOSTS } = {}) {
   return async (req, res) => {
     try {
@@ -78,8 +118,11 @@ export function createPlaygroundHandler({ allowedHosts = LOCAL_HOSTS } = {}) {
       }
       if (req.method === 'GET' && pathname === '/api/examples') {
         const examples = listExamples(Object.fromEntries(searchParams));
-        return send(res, 200, { categories: EXAMPLE_CATEGORIES, uses: USES, examples });
+        const removed = removedExamples().map(({ id, title }) => ({ id, title }));
+        return send(res, 200, { categories: EXAMPLE_CATEGORIES, uses: USES, editable: examplesEditable, removed, examples });
       }
+      const change = pathname.match(/^\/api\/examples(?:\/([a-z0-9-]+)(\/restore)?)?$/);
+      if (change) return await changeExample(req, res, change[1], Boolean(change[2]));
       if (pathname === '/api/request') {
         if (req.method !== 'POST') return send(res, 405, { error: 'use POST' });
         if (!(req.headers['content-type'] ?? '').startsWith('application/json')) {
