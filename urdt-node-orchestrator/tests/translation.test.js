@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FLAVORS } from '../src/engines/common.js';
-import { runEngine, translatePattern } from '../src/engines/index.js';
+import { runAllFlavors, runEngine, translatePattern } from '../src/engines/index.js';
 
 // Each construct is written in its own `source` flavor.
 const CONSTRUCTS = [
@@ -221,4 +221,24 @@ test('most flavor pairs translate faithfully', () => {
   // Printed so a reviewer can see the coverage this run achieved.
   console.log(`translation pairs: ${tally.faithful} faithful, ${tally.warned} warned, ${tally.refused} refused`);
   assert.ok(tally.faithful > tally.warned + tally.refused, JSON.stringify(tally));
+});
+
+// Escapes that some engines read differently inside brackets. Perl, for one,
+// read a copied \u200B as "upper-case 200B" and matched ordinary letters.
+test('class escapes keep their meaning on every flavor that can express them', async () => {
+  const cases = [
+    ['javascript', '[\\u200B-\\u200D\\u2060\\uFEFF]', 'a\u200bb\ufeffc2'],
+    ['pcre2', '[\\x{1F300}-\\x{1FAFF}]', 'ok 🚀 fine 🎉'],
+    ['pcre2', '[\\xA0\\x{3000}]', 'a\u00a0b\u3000c d'],
+    ['pcre2', '[^\\x00-\\x7F]+', 'a “quote” ok'],
+    ['pcre2', '\\p{Greek}+', 'pi π, sum Σ, αβγ'],
+  ];
+  for (const [source, pattern, target] of cases) {
+    const { results } = await runAllFlavors({ pattern, source, target, timeoutMs: 2_000 });
+    const expected = results.find((r) => r.flavor === source).matches.map((m) => m.value);
+    assert.ok(expected.length, pattern);
+    for (const r of results.filter((x) => !x.skipped)) {
+      assert.deepEqual(r.isValid ? r.matches.map((m) => m.value) : r.error.message, expected, `${pattern} on ${r.flavor}`);
+    }
+  }
 });

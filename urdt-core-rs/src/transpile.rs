@@ -189,7 +189,7 @@ fn decode_members(text: &str) -> Result<Vec<Piece>, String> {
             'e' => '\u{1B}',
             'a' => '\u{7}',
             'b' => '\u{8}',
-            'x' if chars.get(*i) == Some(&'{') => {
+            'x' | 'u' if chars.get(*i) == Some(&'{') => {
                 let end = chars[*i..].iter().position(|&c| c == '}').ok_or_else(|| format!("bad escape in {text}"))?;
                 let value = hex(&chars[*i + 1..*i + end])?;
                 *i += end + 1;
@@ -200,6 +200,20 @@ fn decode_members(text: &str) -> Result<Vec<Piece>, String> {
                 let digits = chars.get(*i..*i + len).ok_or_else(|| format!("bad escape in {text}"))?;
                 *i += len;
                 hex(digits)?
+            }
+            '0' => {
+                let mut code = 0;
+                for _ in 0..2 {
+                    let Some(d) = chars.get(*i).and_then(|c| c.to_digit(8)) else { break };
+                    code = code * 8 + d;
+                    *i += 1;
+                }
+                char::from_u32(code).ok_or_else(|| format!("bad escape in {text}"))?
+            }
+            'c' => {
+                let letter = chars.get(*i).filter(|c| c.is_ascii_alphabetic()).ok_or_else(|| format!("bad escape in {text}"))?;
+                *i += 1;
+                char::from(letter.to_ascii_uppercase() as u8 % 32)
             }
             c if c.is_ascii_alphanumeric() => return Err(format!("\\{c} has no POSIX bracket equivalent")),
             c => c,
@@ -225,6 +239,36 @@ fn decode_members(text: &str) -> Result<Vec<Piece>, String> {
     }
     Ok(pieces)
 }
+
+/// Whether a class member uses an escape that some flavors read differently or
+/// not at all: \u, \x{…}, \x80 and above (a raw byte in Ruby), octal, \c,
+/// \a, \e and \b. Perl, for one, reads \u as "upper-case the next character".
+fn has_unportable_escape(text: &str) -> bool {
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            continue;
+        }
+        match chars.next() {
+            Some('u' | '0' | 'c' | 'a' | 'e' | 'b') => return true,
+            Some('x') => {
+                if chars.clone().next().is_some_and(|d| d == '{' || d.to_digit(16).is_some_and(|v| v >= 8)) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Unicode script names that PCRE2 and Perl accept bare, as in \p{Greek}.
+const SCRIPTS: &[&str] = &[
+    "Arabic", "Armenian", "Bengali", "Bopomofo", "Braille", "Cherokee", "Coptic", "Cyrillic", "Devanagari",
+    "Ethiopic", "Georgian", "Gothic", "Greek", "Gujarati", "Gurmukhi", "Han", "Hangul", "Hebrew", "Hiragana",
+    "Kannada", "Katakana", "Khmer", "Lao", "Latin", "Malayalam", "Mongolian", "Myanmar", "Ogham", "Oriya",
+    "Runic", "Sinhala", "Syriac", "Tagalog", "Tamil", "Telugu", "Thaana", "Thai", "Tibetan",
+];
 
 /// A POSIX bracket expression for `pieces`: `]` first, `-` last, `^` never first,
 /// no backslashes (they are literal in POSIX brackets).
@@ -1177,6 +1221,24 @@ impl Emitter<'_> {
         if let Some(pair) = ["sS", "dD", "wW"].iter().find(|p| has(&format!("\\{}", &p[..1])) && has(&format!("\\{}", &p[1..]))) {
             return Ok(format!("[{}\\{}\\{}]", if negated { "^" } else { "" }, &pair[..1], &pair[1..]));
         }
+        // JavaScript (without the u flag) and .NET match UTF-16 units, so a class
+        // cannot hold a character above U+FFFF, which takes two of them.
+        let utf16 = |flavor: &str| matches!(flavor, "javascript" | ".NET");
+        if utf16(self.to) && !utf16(self.from) {
+            let astral = |c: &char| u32::from(*c) > 0xFFFF;
+            let holds = |item: &String| {
+                item.chars().any(|c| astral(&c))
+                    || has_unportable_escape(item)
+                        && decode_members(item).is_ok_and(|pieces| pieces.iter().any(|p| match p {
+                            Piece::Char(c) => astral(c),
+                            Piece::Range(a, b) => astral(a) || astral(b),
+                            Piece::Class(_) => false,
+                        }))
+            };
+            if items.iter().any(holds) {
+                return Err(format!("{}'s [...] cannot hold characters above U+FFFF", self.to));
+            }
+        }
         let mut parts = Vec::new();
         let mut negated_members = None;
         for item in items {
@@ -1202,6 +1264,15 @@ impl Emitter<'_> {
                 parts.push(self.posix(item)?);
             } else if item == "]" || item == "[" {
                 parts.push(format!("\\{item}"));
+            } else if has_unportable_escape(item) {
+                for piece in decode_members(item)? {
+                    parts.push(match piece {
+                        Piece::Char(c) => Self::class_char(c),
+                        Piece::Range(a, b) => format!("{}-{}", Self::class_char(a), Self::class_char(b)),
+                        Piece::Class(name) => format!("[:{name}:]"),
+                    });
+                }
+                self.rewrite(format!("{item} written as the characters themselves: {} may not read that escape", self.to));
             } else {
                 parts.push(item.clone());
             }
@@ -1244,6 +1315,10 @@ impl Emitter<'_> {
                 }
                 _ => pieces.extend(decode_members(item)?),
             }
+        }
+        let has_nul = |p: &Piece| matches!(p, Piece::Char('\0') | Piece::Range('\0', _));
+        if self.target_is_posix() && pieces.iter().any(has_nul) {
+            return Err("posix patterns cannot contain the NUL character".to_string());
         }
         if !negate && pieces.len() == 1 {
             match &pieces[0] {
@@ -1430,9 +1505,28 @@ impl Emitter<'_> {
         let general_category = matches!(chars.next(), Some('L' | 'M' | 'N' | 'P' | 'S' | 'Z' | 'C'))
             && chars.clone().count() <= 1
             && chars.all(|c| c.is_ascii_lowercase());
-        if !general_category {
-            self.warn(format!("Unicode property name '{name}' may be spelled differently in {}", self.to));
+        if general_category {
+            return Ok(item.to_string());
         }
+        // Java writes a script as IsGreek. (.NET's IsGreek is a block, not a script.)
+        let script = match name.strip_prefix("Is") {
+            Some(rest) if self.from == "java" => rest,
+            _ => name,
+        };
+        if SCRIPTS.contains(&script) {
+            let kind = item.get(..2).unwrap_or("\\p");
+            if self.to == ".NET" {
+                return Err(format!(".NET has no Unicode script properties such as {script}, only blocks"));
+            }
+            if self.to == "java" {
+                self.warn(format!("java's Is{script} is the {script} script alone; some engines also count characters shared with it"));
+                return Ok(format!("{kind}{{Is{script}}}"));
+            }
+            if script != name {
+                return Ok(format!("{kind}{{{script}}}"));
+            }
+        }
+        self.warn(format!("Unicode property name '{name}' may be spelled differently in {}", self.to));
         Ok(item.to_string())
     }
 
@@ -1809,6 +1903,33 @@ mod tests {
         assert_eq!((js.pattern.as_str(), js.flags.as_str()), ("ab", ""));
         assert_eq!(tr("a\\ b", "pcre2", "javascript", "x").pattern, "a b");
         assert_eq!(tr("a", "pcre2", "java", "imsx").flags, "imsx");
+    }
+
+    #[test]
+    fn unportable_class_escapes_are_written_as_characters() {
+        assert_eq!(t(r"[\u200B-\u200D]", "javascript", "perl"), "[\u{200B}-\u{200D}]");
+        assert_eq!(t(r"[\x{1F300}-\x{1FAFF}]", "pcre2", "python"), "[\u{1F300}-\u{1FAFF}]");
+        assert_eq!(t(r"[\xA0]", "pcre2", "ruby"), "[\u{A0}]");
+        assert_eq!(t(r"[\x41-\x5A]", "pcre2", "ruby"), r"[\x41-\x5A]");
+    }
+
+    #[test]
+    fn utf16_classes_refuse_astral_characters() {
+        assert!(translate(r"[\x{1F300}-\x{1FAFF}]", "pcre2", "javascript", "").is_err());
+        assert!(translate("[🚀]", "pcre2", ".NET", "").is_err());
+        assert!(translate("[🚀]", "pcre2", "java", "").is_ok());
+    }
+
+    #[test]
+    fn scripts_follow_the_target() {
+        assert_eq!(t(r"\p{Greek}+", "pcre2", "java"), r"\p{IsGreek}+");
+        assert_eq!(t(r"\p{IsGreek}", "java", "go"), r"\p{Greek}");
+        assert!(translate(r"\p{Greek}", "pcre2", ".NET", "").is_err());
+    }
+
+    #[test]
+    fn posix_refuses_nul() {
+        assert!(translate(r"[^\x00-\x7F]", "pcre2", "posix", "").is_err());
     }
 
     #[test]

@@ -109,6 +109,15 @@ code, .code { font-family: var(--mono); font-size: 13px; }
 .explain li > div:hover, .explain li > div:focus { background: var(--accent-soft); outline: none; }
 .explain .what { overflow-wrap: anywhere; }
 .explain .notes { grid-column: 2; display: grid; gap: 2px; }
+.examples { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 16px; margin-bottom: 12px; }
+.examples summary { cursor: pointer; font-weight: 600; }
+.examples .row { margin: 10px 0; }
+.examples input[type="search"] { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; flex: 1; min-width: 160px; }
+#example-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 4px; }
+#example-list button { width: 100%; text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; cursor: pointer; display: grid; }
+#example-list button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+#example-list small { color: var(--muted); }
+#example-note { margin-top: 10px; }
 .empty-state { color: var(--muted); padding: 24px; text-align: center; }
 footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
 @media (max-width: 520px) {
@@ -126,6 +135,17 @@ footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
     <p>Write a pattern once, in its own flavor's syntax. It is translated to every flavor and run on each real engine.</p>
     <button class="ghost" id="theme" type="button" title="Switch light / dark" aria-label="Switch light / dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
   </header>
+
+  <details class="examples">
+    <summary>Examples <span id="example-count"></span></summary>
+    <div class="row">
+      <label class="field">Category <select id="example-category"></select></label>
+      <label class="field">Use <select id="example-use"></select></label>
+      <input type="search" id="example-search" placeholder="Search examples" aria-label="Search examples">
+    </div>
+    <ul id="example-list"></ul>
+    <div id="example-note" class="note" hidden></div>
+  </details>
 
   <section class="editor" aria-label="Pattern">
     <div class="row">
@@ -463,6 +483,52 @@ for (const name of ['flavors', 'explain']) {
   });
 }
 
+// --- Examples ---------------------------------------------------------------
+let examples = [];
+let chosen = null;
+
+function renderExamples() {
+  const category = $('example-category').value;
+  const use = $('example-use').value;
+  const words = $('example-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = examples.filter((e) => (!category || e.category === category) && (!use || e.use === use)
+    && words.every((w) => `${e.id} ${e.title} ${e.note} ${e.pattern}`.toLowerCase().includes(w)));
+  $('example-count').textContent = `(${found.length} of ${examples.length})`;
+  $('example-list').replaceChildren(...found.map((e) => {
+    const button = el('button', { type: 'button', 'aria-pressed': String(e.id === chosen) },
+      el('span', { text: e.title }), el('small', { text: `${e.use} · ${e.flavor}` }));
+    button.addEventListener('click', () => loadExample(e));
+    return el('li', {}, button);
+  }));
+}
+
+function loadExample(e) {
+  chosen = e.id;
+  state.source = e.flavor;
+  state.flags = new Set(e.flags);
+  $('source').value = e.flavor;
+  $('pattern').value = e.pattern;
+  $('target').value = e.text;
+  const note = $('example-note');
+  note.hidden = false;
+  note.textContent = [`${e.title}. ${e.note}`,
+    e.differs.length ? `Different result in: ${e.differs.join(', ')}.` : '',
+    e.unsupported.length ? `Cannot be expressed in: ${e.unsupported.join(', ')}.` : ''].filter(Boolean).join(' ');
+  renderFlags();
+  renderExamples();
+  run();
+}
+
+async function setUpExamples() {
+  const body = await (await fetch('/api/examples')).json();
+  examples = body.examples;
+  const options = (all, entries) => [el('option', { value: '', text: all }), ...entries.map(([value, text]) => el('option', { value, text }))];
+  $('example-category').replaceChildren(...options('All categories', body.categories.map((c) => [c.id, c.title])));
+  $('example-use').replaceChildren(...options('All uses', body.uses.map((u) => [u, u])));
+  for (const id of ['example-category', 'example-use', 'example-search']) $(id).addEventListener('input', renderExamples);
+  renderExamples();
+}
+
 // --- Start -----------------------------------------------------------------
 const info = await (await fetch('/api/flavors')).json();
 state.flavors = info.flavors;
@@ -481,6 +547,7 @@ $('pattern').addEventListener('scroll', () => { $('mirror').scrollLeft = $('patt
 window.addEventListener('hashchange', () => { readHash(); $('source').value = state.source; renderFlags(); run(); });
 renderFlags();
 run();
+setUpExamples();
 </script>
 </body>
 </html>

@@ -1,0 +1,216 @@
+{
+ "category": "source-code",
+ "title": "Source code",
+ "examples": [
+  {
+   "id": "code-todo",
+   "title": "TODO and FIXME comments",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:TODO|FIXME|XXX)\\b.*",
+   "flags": "",
+   "text": "x = 1 # TODO: rename\n// FIXME later\nTODOLIST",
+   "matches": [
+    "TODO: rename",
+    "FIXME later"
+   ],
+   "note": "Also matches inside strings."
+  },
+  {
+   "id": "code-line-comment",
+   "title": "Line comments in C-like code",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<!:)//.*",
+   "flags": "",
+   "text": "int a; // count\nurl = \"http://x\";",
+   "matches": [
+    "// count"
+   ],
+   "note": "Cannot tell whether // sits inside a string."
+  },
+  {
+   "id": "code-block-comment",
+   "title": "Block comments",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "/\\*[\\s\\S]*?\\*/",
+   "flags": "",
+   "text": "a /* one */ b /* two\nlines */",
+   "matches": [
+    "/* one */",
+    "/* two\nlines */"
+   ],
+   "note": "No nested comments."
+  },
+  {
+   "id": "code-string",
+   "title": "Double-quoted strings",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\"(?:[^\"\\\\\\n]|\\\\.)*\"",
+   "flags": "",
+   "text": "say(\"hi \\\"there\\\"\", \"\")",
+   "matches": [
+    "\"hi \\\"there\\\"\"",
+    "\"\""
+   ],
+   "note": "Not raw or multi-line strings."
+  },
+  {
+   "id": "code-js-import",
+   "title": "ES module imports",
+   "use": "extract",
+   "flavor": "javascript",
+   "pattern": "^import\\s+(?:[\\w*{}\\s,]+\\s+from\\s+)?[\\'\"](?<module>[^\\'\"]+)[\\'\"]",
+   "flags": "m",
+   "text": "import fs from 'node:fs';\nimport \"./a.css\";\nconst x = 1;",
+   "matches": [
+    "import fs from 'node:fs'",
+    "import \"./a.css\""
+   ],
+   "note": "Skips dynamic import()."
+  },
+  {
+   "id": "code-py-def",
+   "title": "Python function definitions",
+   "use": "extract",
+   "flavor": "python",
+   "pattern": "^[ \\t]*(?:async )?def (?P<name>\\w+)\\s*\\(",
+   "flags": "m",
+   "text": "def a(x):\n    async def b():\nclass C:",
+   "matches": [
+    "def a(",
+    "    async def b("
+   ],
+   "note": "Only the start of the signature."
+  },
+  {
+   "id": "code-c-define",
+   "title": "C preprocessor constants",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^#define\\s+(?<name>[A-Z_]\\w*)\\s+(?<value>\\S.*)$",
+   "flags": "m",
+   "text": "#define MAX 10\n#define F(x) x\n#define NAME \"u\"",
+   "matches": [
+    "#define MAX 10",
+    "#define NAME \"u\""
+   ],
+   "note": "Upper-case style names only."
+  },
+  {
+   "id": "code-camel-split",
+   "title": "Boundaries in camelCase",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "(?<=[a-z0-9])(?=[A-Z])",
+   "flags": "",
+   "text": "parseHttpRequest2Go",
+   "matches": [
+    "",
+    "",
+    ""
+   ],
+   "note": "Empty matches mark the boundaries; keeps runs such as HTTP together."
+  },
+  {
+   "id": "code-snake",
+   "title": "snake_case names",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[a-z]+(?:_[a-z0-9]+)+\\b",
+   "flags": "",
+   "text": "user_id = getName(max_len_2) MAX_V",
+   "matches": [
+    "user_id",
+    "max_len_2"
+   ],
+   "note": "Needs at least one underscore."
+  },
+  {
+   "id": "code-constant",
+   "title": "UPPER_SNAKE constants",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\\b",
+   "flags": "",
+   "text": "MAX_SIZE and TIMEOUT_MS_2, not Ok_Then",
+   "matches": [
+    "MAX_SIZE",
+    "TIMEOUT_MS_2"
+   ],
+   "note": "Single-word constants are skipped."
+  },
+  {
+   "id": "code-sql-select",
+   "title": "Tables named after FROM and JOIN",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:from|join)\\s+(?<table>[\\w.]+)",
+   "flags": "i",
+   "text": "SELECT * FROM users u JOIN app.orders o ON 1",
+   "matches": [
+    "FROM users",
+    "JOIN app.orders"
+   ],
+   "note": "Not a SQL parser: ignores quoting and subqueries."
+  },
+  {
+   "id": "code-conflict",
+   "title": "Merge conflict markers",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^(?:<{7}|={7}|>{7})(?: .*)?$",
+   "flags": "m",
+   "text": "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> dev",
+   "matches": [
+    "<<<<<<< HEAD",
+    "=======",
+    ">>>>>>> dev"
+   ],
+   "note": "A row of seven equals signs in prose also matches."
+  },
+  {
+   "id": "code-debug",
+   "title": "Leftover debug calls",
+   "use": "find",
+   "flavor": "javascript",
+   "pattern": "\\b(?:console\\.(?:log|debug)|debugger)\\b",
+   "flags": "",
+   "text": "console.log(1); debugger; console.error(2)",
+   "matches": [
+    "console.log",
+    "debugger"
+   ],
+   "note": "Also matches inside comments and strings."
+  },
+  {
+   "id": "code-emacs-defun",
+   "title": "Emacs Lisp definitions",
+   "use": "extract",
+   "flavor": "emacs",
+   "pattern": "^(def\\(?:un\\|var\\|macro\\) +\\([^ ()]+\\)",
+   "flags": "",
+   "text": "(defun urdt-run (x)\n(defvar urdt-flags nil)\n(setq a 1)",
+   "matches": [
+    "(defun urdt-run",
+    "(defvar urdt-flags"
+   ],
+   "note": "Only definitions at the start of a line."
+  },
+  {
+   "id": "code-balanced",
+   "title": "Balanced parentheses",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\((?:[^()]|(?R))*\\)",
+   "flags": "",
+   "text": "f(a(b), c) + (d",
+   "matches": [
+    "(a(b), c)"
+   ],
+   "note": "Recursion: only some engines can express it."
+  }
+ ]
+}

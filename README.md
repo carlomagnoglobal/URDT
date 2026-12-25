@@ -33,6 +33,26 @@ It runs on 127.0.0.1 only and has no dependencies. It rejects requests from
 other websites: other `Host` headers and non-JSON posts. Use `--port <n>` to
 change the port.
 
+## Examples
+
+180 original patterns in 12 categories: dates and times, numbers and money,
+identifiers, web and network, email and phone, files and paths, logs, source
+code, text cleanup, data formats, security scanning and Unicode. Each has a use
+(`validate`, `extract`, `find` or `split`), sample text, expected matches and a
+note on what it does not cover.
+
+In the playground, open **Examples** and click one to load it. From the CLI:
+
+```bash
+urdt examples --category logs --use extract   # or --search timestamp
+urdt examples log-access -F all               # run one on every flavor
+```
+
+Every example is tested on its own flavor's engine. Not all of them work
+everywhere: `src/examples/support.json` records, for each one, the flavors that
+cannot express it and those that give different matches. It is re-measured by
+the tests (`node scripts/measure-examples.js` updates it).
+
 ## Flavors
 
 | Flavor | Engine | Runs as | Flags | Notes |

@@ -1,0 +1,216 @@
+{
+ "category": "data-formats",
+ "title": "Data formats",
+ "examples": [
+  {
+   "id": "data-csv-field",
+   "title": "CSV fields, with quotes",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "\"(?:[^\"]|\"\")*\"|[^,\\n\"]+",
+   "flags": "",
+   "text": "a,\"b, c\",d",
+   "matches": [
+    "a",
+    "\"b, c\"",
+    "d"
+   ],
+   "note": "Skips empty fields; use a CSV parser for real files."
+  },
+  {
+   "id": "data-csv-split",
+   "title": "Commas outside quotes",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": ",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)",
+   "flags": "",
+   "text": "a,\"b,c\",d",
+   "matches": [
+    ",",
+    ","
+   ],
+   "note": "Rescans the line at each comma, so it is slow on long ones."
+  },
+  {
+   "id": "data-json-string-pair",
+   "title": "JSON string properties",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\"(?<key>(?:[^\"\\\\]|\\\\.)*)\"\\s*:\\s*\"(?<value>(?:[^\"\\\\]|\\\\.)*)\"",
+   "flags": "",
+   "text": "{\"a\": \"1\", \"b\": 2, \"c\":\"x\"}",
+   "matches": [
+    "\"a\": \"1\"",
+    "\"c\":\"x\""
+   ],
+   "note": "Not a JSON parser."
+  },
+  {
+   "id": "data-json-number",
+   "title": "JSON number",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+   "flags": "m",
+   "text": "0\n-1.5e+3\n01\n.5\n2.",
+   "matches": [
+    "0",
+    "-1.5e+3"
+   ],
+   "note": "Numbers only."
+  },
+  {
+   "id": "data-ini",
+   "title": "INI settings",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^\\s*(?<key>[\\w.-]+)\\s*=\\s*(?<value>.*?)\\s*$",
+   "flags": "m",
+   "text": "port = 4870\nhost=localhost",
+   "matches": [
+    "port = 4870",
+    "host=localhost"
+   ],
+   "note": "No sections or inline comments."
+  },
+  {
+   "id": "data-ini-section",
+   "title": "INI section headers",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^\\[(?<section>[^\\]\\n]+)\\]$",
+   "flags": "m",
+   "text": "[core]\nx=1\n[remote \"o\"]",
+   "matches": [
+    "[core]",
+    "[remote \"o\"]"
+   ],
+   "note": "The header must fill the line."
+  },
+  {
+   "id": "data-yaml-key",
+   "title": "Top-level YAML keys",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<key>[A-Za-z_][\\w-]*):(?=\\s|$)",
+   "flags": "m",
+   "text": "name: CI\non:\n  push:\nurl:x",
+   "matches": [
+    "name:",
+    "on:"
+   ],
+   "note": "Not a YAML parser."
+  },
+  {
+   "id": "data-env-line",
+   "title": ".env assignments",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?:export )?(?<name>[A-Z_][A-Z0-9_]*)=(?<value>\"[^\"\\n]*\"|[^#\\s]*)",
+   "flags": "m",
+   "text": "export A=1\nB=\"two words\"\n# C=3",
+   "matches": [
+    "export A=1",
+    "B=\"two words\""
+   ],
+   "note": "No multi-line values."
+  },
+  {
+   "id": "data-xml-element",
+   "title": "XML element with text",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "<(?<tag>[\\w:-]+)(?:\\s[^<>]*)?>(?<body>[^<]*)</\\k<tag>>",
+   "flags": "",
+   "text": "<a>1</a><b x=\"2\">two</b><c></d>",
+   "matches": [
+    "<a>1</a>",
+    "<b x=\"2\">two</b>"
+   ],
+   "note": "Elements without children only."
+  },
+  {
+   "id": "data-md-heading",
+   "title": "Markdown headings",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<level>#{1,6})[ \\t]+(?<title>.+?)[ \\t]*#*$",
+   "flags": "m",
+   "text": "# One\n## Two ##\n#nospace",
+   "matches": [
+    "# One",
+    "## Two ##"
+   ],
+   "note": "Also matches inside code blocks."
+  },
+  {
+   "id": "data-md-table-split",
+   "title": "Markdown table cells",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "\\s*\\|\\s*",
+   "flags": "",
+   "text": "| a | b |",
+   "matches": [
+    "| ",
+    " | ",
+    " |"
+   ],
+   "note": "The matches are the separators; escaped pipes are not handled."
+  },
+  {
+   "id": "data-base64",
+   "title": "Base64 text",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{4})$",
+   "flags": "m",
+   "text": "aGVsbG8=\nYWI=\nabc\n====",
+   "matches": [
+    "aGVsbG8=",
+    "YWI="
+   ],
+   "note": "Standard alphabet with padding."
+  },
+  {
+   "id": "data-jwt-shape",
+   "title": "Three-part token shape",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[\\w-]+\\.[\\w-]+\\.[\\w-]*$",
+   "flags": "m",
+   "text": "aaa.bbb.ccc\naaa.bbb\nh.p.",
+   "matches": [
+    "aaa.bbb.ccc",
+    "h.p."
+   ],
+   "note": "Shape only: verify the signature with a library."
+  },
+  {
+   "id": "data-data-uri",
+   "title": "Data URI",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "data:(?<type>[\\w/+.-]*)(?<base64>;base64)?,(?<data>[^\\s\"\\')]*)",
+   "flags": "",
+   "text": "src=\"data:image/png;base64,iVBOR=\" ",
+   "matches": [
+    "data:image/png;base64,iVBOR="
+   ],
+   "note": "No extra media type parameters."
+  },
+  {
+   "id": "data-sql-insert",
+   "title": "Tables receiving inserts",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\binsert\\s+into\\s+(?<table>\\w+)\\s*\\((?<columns>[^)]*)\\)",
+   "flags": "i",
+   "text": "INSERT INTO t (a, b) VALUES (1, 2);",
+   "matches": [
+    "INSERT INTO t (a, b)"
+   ],
+   "note": "Unquoted table names only."
+  }
+ ]
+}

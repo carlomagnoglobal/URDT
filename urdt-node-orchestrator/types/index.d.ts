@@ -200,6 +200,35 @@ export declare function normalizeRequest(raw: unknown):
   | { request: Required<Omit<URDTRequest, 'targetText' | 'target'>> & { target: string | undefined } }
   | { problem: string };
 
+// ---- examples ----------------------------------------------------------
+
+export type ExampleUse = 'validate' | 'extract' | 'find' | 'split';
+
+export interface Example {
+  id: string;
+  title: string;
+  category: string;
+  use: ExampleUse;
+  /** The flavor the pattern is written in. */
+  flavor: Flavor;
+  pattern: string;
+  flags: string;
+  text: string;
+  /** The values matched on its own flavor. */
+  matches: string[];
+  /** What the pattern does not cover. */
+  note: string;
+  /** Flavors that do not give the same matches. */
+  differs: Flavor[];
+  /** Flavors the pattern cannot be translated into. */
+  unsupported: Flavor[];
+}
+
+export declare const EXAMPLE_CATEGORIES: readonly { id: string; title: string }[];
+export declare const USES: readonly ExampleUse[];
+export declare function listExamples(filter?: { category?: string; use?: ExampleUse; search?: string }): Example[];
+export declare function getExample(id: string): Example | null;
+
 // ---- setup -------------------------------------------------------------
 
 export interface DoctorEntry {

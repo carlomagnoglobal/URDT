@@ -1,0 +1,218 @@
+{
+ "category": "files-paths",
+ "title": "Files and paths",
+ "examples": [
+  {
+   "id": "file-ext",
+   "title": "File extension",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\.(?<ext>[A-Za-z0-9]+)$",
+   "flags": "m",
+   "text": "report.pdf\narchive.tar.gz\nREADME",
+   "matches": [
+    ".pdf",
+    ".gz"
+   ],
+   "note": "Takes only the last extension."
+  },
+  {
+   "id": "file-image",
+   "title": "Image file names",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[\\w-]+\\.(?:png|jpe?g|gif|webp|svg)\\b",
+   "flags": "i",
+   "text": "a.PNG b.jpeg c.txt d-1.svg",
+   "matches": [
+    "a.PNG",
+    "b.jpeg",
+    "d-1.svg"
+   ],
+   "note": "Judges the name, not the content."
+  },
+  {
+   "id": "file-basename",
+   "title": "Base name of a Unix path",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "[^/\\n]+$",
+   "flags": "m",
+   "text": "/usr/local/bin/node\nsrc/a.js",
+   "matches": [
+    "node",
+    "a.js"
+   ],
+   "note": "A trailing slash gives no match."
+  },
+  {
+   "id": "file-unix-path",
+   "title": "Absolute Unix path",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^/(?:[^/\\n\\x00]+/?)*$",
+   "flags": "m",
+   "text": "/\n/etc/hosts\nrelative/x\n/a//b",
+   "matches": [
+    "/",
+    "/etc/hosts"
+   ],
+   "note": "Can backtrack heavily on long invalid paths."
+  },
+  {
+   "id": "file-windows-path",
+   "title": "Windows drive path",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[A-Za-z]:\\\\(?:[^\\\\/:*?\"<>|\\r\\n]+\\\\)*[^\\\\/:*?\"<>|\\r\\n ]+",
+   "flags": "",
+   "text": "open C:\\Users\\ana\\notes.txt now",
+   "matches": [
+    "C:\\Users\\ana\\notes.txt"
+   ],
+   "note": "Stops at a space in the last name."
+  },
+  {
+   "id": "file-hidden",
+   "title": "Hidden files",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^\\.[^./\\n][^/\\n]*$",
+   "flags": "m",
+   "text": ".env\n.gitignore\n..\nfile.txt",
+   "matches": [
+    ".env",
+    ".gitignore"
+   ],
+   "note": "Skips names that start with two dots."
+  },
+  {
+   "id": "file-backup",
+   "title": "Backup and temporary files",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^.*(?:~|\\.bak|\\.tmp|\\.swp)$",
+   "flags": "m",
+   "text": "a.txt~\nb.bak\nc.tmp\nd.txt",
+   "matches": [
+    "a.txt~",
+    "b.bak",
+    "c.tmp"
+   ],
+   "note": "Only these four endings."
+  },
+  {
+   "id": "file-dated",
+   "title": "Dated log file name",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<app>[\\w-]+?)-(?<date>\\d{4}-\\d\\d-\\d\\d)\\.log(?:\\.gz)?$",
+   "flags": "m",
+   "text": "api-2026-12-24.log\nweb-worker-2026-01-02.log.gz\napi.log",
+   "matches": [
+    "api-2026-12-24.log",
+    "web-worker-2026-01-02.log.gz"
+   ],
+   "note": "One naming style."
+  },
+  {
+   "id": "file-traversal",
+   "title": "Parent directory segments",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?:^|[/\\\\])\\.\\.(?=[/\\\\]|$)",
+   "flags": "m",
+   "text": "a/../b\nfile..txt\n../x",
+   "matches": [
+    "/..",
+    ".."
+   ],
+   "note": "A check like this does not replace resolving the path."
+  },
+  {
+   "id": "file-safe-name",
+   "title": "Portable file name",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?!-)[\\w.-]{1,255}$",
+   "flags": "m",
+   "text": "ok_1.txt\nbad name\n-rf\na:b",
+   "matches": [
+    "ok_1.txt"
+   ],
+   "note": "Still allows . and .. as names."
+  },
+  {
+   "id": "file-grep-code",
+   "title": "Source files",
+   "use": "find",
+   "flavor": "posix",
+   "pattern": "^.*\\.(c|h|rs|go|py|js)$",
+   "flags": "m",
+   "text": "main.rs\nlib.h\nnote.md\napp.js",
+   "matches": [
+    "main.rs",
+    "lib.h",
+    "app.js"
+   ],
+   "note": "A short list of languages."
+  },
+  {
+   "id": "file-gitignore",
+   "title": "Ignore file entries",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^(?![#\\n])\\S.*$",
+   "flags": "m",
+   "text": "# build\nnode_modules/\n\n*.log",
+   "matches": [
+    "node_modules/",
+    "*.log"
+   ],
+   "note": "Does not interpret the glob patterns."
+  },
+  {
+   "id": "file-size",
+   "title": "Human file sizes",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<size>\\d+(?:\\.\\d+)?)(?<unit>[KMGT])i?B?\\b",
+   "flags": "",
+   "text": "1.5G used, 200MB free, 4KiB, 7 files",
+   "matches": [
+    "1.5G",
+    "200MB",
+    "4KiB"
+   ],
+   "note": "Upper case units, no space."
+  },
+  {
+   "id": "file-path-split",
+   "title": "Split a PATH variable",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": ":",
+   "flags": "",
+   "text": "/usr/bin:/bin:/opt/x",
+   "matches": [
+    ":",
+    ":"
+   ],
+   "note": "The matches are the separators; Windows uses semicolons."
+  },
+  {
+   "id": "file-version-suffix",
+   "title": "Version in a package file name",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "-(?<version>\\d+(?:\\.\\d+)+)(?=\\.tar|\\.zip|\\.tgz)",
+   "flags": "",
+   "text": "urdt-core-1.0.0.tgz tool-2.5.zip",
+   "matches": [
+    "-1.0.0",
+    "-2.5"
+   ],
+   "note": "Uses lookahead, so Go and Rust cannot run it."
+  }
+ ]
+}

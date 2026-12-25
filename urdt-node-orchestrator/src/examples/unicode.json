@@ -1,0 +1,226 @@
+{
+ "category": "unicode",
+ "title": "Unicode",
+ "examples": [
+  {
+   "id": "uni-letters",
+   "title": "Words in any alphabet",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{L}+",
+   "flags": "",
+   "text": "héllo мир 42 東京",
+   "matches": [
+    "héllo",
+    "мир",
+    "東京"
+   ],
+   "note": "Splits at combining marks in decomposed text."
+  },
+  {
+   "id": "uni-greek",
+   "title": "Greek letters",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Greek}+",
+   "flags": "",
+   "text": "pi π, sum Σ, αβγ",
+   "matches": [
+    "π",
+    "Σ",
+    "αβγ"
+   ],
+   "note": "Script property syntax differs between engines."
+  },
+  {
+   "id": "uni-cyrillic",
+   "title": "Cyrillic words",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Cyrillic}+",
+   "flags": "",
+   "text": "Привет, world, друг",
+   "matches": [
+    "Привет",
+    "друг"
+   ],
+   "note": "Includes all languages written in Cyrillic."
+  },
+  {
+   "id": "uni-han",
+   "title": "Han characters",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Han}+",
+   "flags": "",
+   "text": "Tokyo 東京 and 京都",
+   "matches": [
+    "東京",
+    "京都"
+   ],
+   "note": "Han is shared by Chinese and Japanese text."
+  },
+  {
+   "id": "uni-arabic",
+   "title": "Arabic words",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Arabic}+",
+   "flags": "",
+   "text": "hello مرحبا world",
+   "matches": [
+    "مرحبا"
+   ],
+   "note": "Also covers Persian and Urdu letters."
+  },
+  {
+   "id": "uni-digits",
+   "title": "Decimal digits of any script",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Nd}+",
+   "flags": "",
+   "text": "42 ٤٢ ४२ Ⅳ",
+   "matches": [
+    "42",
+    "٤٢",
+    "४२"
+   ],
+   "note": "Converting them to values needs code."
+  },
+  {
+   "id": "uni-currency",
+   "title": "Currency symbols",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{Sc}",
+   "flags": "",
+   "text": "$5 €6 £7 ¥8 %9",
+   "matches": [
+    "$",
+    "€",
+    "£",
+    "¥"
+   ],
+   "note": "Symbols, not three-letter codes."
+  },
+  {
+   "id": "uni-accented",
+   "title": "Non-ASCII letters",
+   "use": "find",
+   "flavor": "javascript",
+   "pattern": "[À-ÖØ-öø-ÿ]",
+   "flags": "",
+   "text": "naïve café × ÷",
+   "matches": [
+    "ï",
+    "é"
+   ],
+   "note": "Latin-1 letters only."
+  },
+  {
+   "id": "uni-non-ascii",
+   "title": "Any non-ASCII character",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[^\\x00-\\x7F]+",
+   "flags": "",
+   "text": "a “quote” — ok",
+   "matches": [
+    "“",
+    "”",
+    "—"
+   ],
+   "note": "Says nothing about whether it is wrong."
+  },
+  {
+   "id": "uni-combining",
+   "title": "Combining marks",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{M}+",
+   "flags": "",
+   "text": "café ä",
+   "matches": [
+    "́",
+    "̈"
+   ],
+   "note": "Precomposed letters are not matched."
+  },
+  {
+   "id": "uni-emoji",
+   "title": "Emoji in the main blocks",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[\\x{1F300}-\\x{1FAFF}]",
+   "flags": "",
+   "text": "ok 🚀 fine 🎉",
+   "matches": [
+    "🚀",
+    "🎉"
+   ],
+   "note": "Not every emoji, and splits joined sequences."
+  },
+  {
+   "id": "uni-punct",
+   "title": "Punctuation of any script",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\p{P}",
+   "flags": "",
+   "text": "Hi! ¿Qué? «a»",
+   "matches": [
+    "!",
+    "¿",
+    "?",
+    "«",
+    "»"
+   ],
+   "note": "Symbols such as + are not punctuation."
+  },
+  {
+   "id": "uni-space",
+   "title": "Unusual spaces",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[\\xA0\\x{2000}-\\x{200A}\\x{3000}]",
+   "flags": "",
+   "text": "a b　c d",
+   "matches": [
+    " ",
+    "　"
+   ],
+   "note": "Zero-width characters are a separate set."
+  },
+  {
+   "id": "uni-name",
+   "title": "Names with accents and hyphens",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\p{L}+(?:[ '-]\\p{L}+)*$",
+   "flags": "m",
+   "text": "José\nAnne-Marie\nO'Neil\nR2D2",
+   "matches": [
+    "José",
+    "Anne-Marie",
+    "O'Neil"
+   ],
+   "note": "Real names break most rules; accept what people type."
+  },
+  {
+   "id": "uni-split",
+   "title": "Split on any punctuation or space",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "[\\p{P}\\p{Z}]+",
+   "flags": "",
+   "text": "uno, dos… tres。",
+   "matches": [
+    ", ",
+    "… ",
+    "。"
+   ],
+   "note": "The matches are the separators; line breaks are not included."
+  }
+ ]
+}

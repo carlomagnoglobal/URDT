@@ -1,0 +1,217 @@
+{
+ "category": "text-cleanup",
+ "title": "Text cleanup",
+ "examples": [
+  {
+   "id": "text-trailing",
+   "title": "Trailing spaces",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[ \\t]+$",
+   "flags": "m",
+   "text": "a  \nb\nc\t",
+   "matches": [
+    "  ",
+    "\t"
+   ],
+   "note": "Only spaces and tabs."
+  },
+  {
+   "id": "text-double-space",
+   "title": "Runs of spaces",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<=\\S) {2,}(?=\\S)",
+   "flags": "",
+   "text": "a  b   c d",
+   "matches": [
+    "  ",
+    "   "
+   ],
+   "note": "Leaves indentation alone."
+  },
+  {
+   "id": "text-blank-lines",
+   "title": "Extra blank lines",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\n{3,}",
+   "flags": "",
+   "text": "a\n\n\n\nb\n\nc",
+   "matches": [
+    "\n\n\n\n"
+   ],
+   "note": "Lines holding spaces are not seen as blank."
+  },
+  {
+   "id": "text-dup-word",
+   "title": "Doubled words",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(\\w+)\\s+\\1\\b",
+   "flags": "i",
+   "text": "the the cat sat on on the mat. Is is it?",
+   "matches": [
+    "the the",
+    "on on",
+    "Is is"
+   ],
+   "note": "Also flags correct doubles such as had had."
+  },
+  {
+   "id": "text-space-punct",
+   "title": "Space before punctuation",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\s+(?=[,.;:!?])",
+   "flags": "",
+   "text": "Hello , world !",
+   "matches": [
+    " ",
+    " "
+   ],
+   "note": "French typography wants some of these spaces."
+  },
+  {
+   "id": "text-missing-space",
+   "title": "Missing space after a comma",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": ",(?=[A-Za-z])",
+   "flags": "",
+   "text": "a,b, c,1",
+   "matches": [
+    ","
+   ],
+   "note": "Ignores digits, so numbers are safe."
+  },
+  {
+   "id": "text-quoted",
+   "title": "Text in quotes",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\"(?<inside>[^\"]*)\"|“(?<curly>[^”]*)”",
+   "flags": "",
+   "text": "He said \"go\" then “stop”.",
+   "matches": [
+    "\"go\"",
+    "“stop”"
+   ],
+   "note": "No escaped or nested quotes."
+  },
+  {
+   "id": "text-sentences",
+   "title": "Split into sentences",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "(?<=[.!?])\\s+(?=[A-Z])",
+   "flags": "",
+   "text": "One. Two? Three! e.g. this",
+   "matches": [
+    " ",
+    " "
+   ],
+   "note": "Abbreviations followed by a capital split wrongly."
+  },
+  {
+   "id": "text-words",
+   "title": "Words with apostrophes",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "[A-Za-z]+(?:['’][A-Za-z]+)*",
+   "flags": "",
+   "text": "Don't stop, it’s fine",
+   "matches": [
+    "Don't",
+    "stop",
+    "it’s",
+    "fine"
+   ],
+   "note": "English letters only."
+  },
+  {
+   "id": "text-hashtags",
+   "title": "Hashtags",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<![\\w#])#[A-Za-z_]\\w*",
+   "flags": "",
+   "text": "Love #regex and #web_dev, not a#b or #1",
+   "matches": [
+    "#regex",
+    "#web_dev"
+   ],
+   "note": "ASCII tags only."
+  },
+  {
+   "id": "text-mentions",
+   "title": "Mentions",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<![\\w.])@[A-Za-z0-9_]{2,30}\\b",
+   "flags": "",
+   "text": "cc @ana and @bo_2, mail a@b.com",
+   "matches": [
+    "@ana",
+    "@bo_2"
+   ],
+   "note": "Each service has its own name rules."
+  },
+  {
+   "id": "text-repeat-char",
+   "title": "Stretched letters",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "([A-Za-z])\\1{2,}",
+   "flags": "",
+   "text": "soooo gooood, too",
+   "matches": [
+    "oooo",
+    "oooo"
+   ],
+   "note": "Uses a backreference."
+  },
+  {
+   "id": "text-control",
+   "title": "Control characters",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]",
+   "flags": "",
+   "text": "a\u0007b\u001fc\td",
+   "matches": [
+    "\u0007",
+    "\u001f"
+   ],
+   "note": "Keeps tabs and line breaks."
+  },
+  {
+   "id": "text-bom-zero-width",
+   "title": "Invisible characters",
+   "use": "find",
+   "flavor": "javascript",
+   "pattern": "[\\u200B-\\u200D\\u2060\\uFEFF]",
+   "flags": "",
+   "text": "a​b﻿c",
+   "matches": [
+    "​",
+    "﻿"
+   ],
+   "note": "Zero-width joiners are needed in some scripts and emoji."
+  },
+  {
+   "id": "text-title-words",
+   "title": "Capitalized word pairs",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[A-Z][a-z]+ [A-Z][a-z]+\\b",
+   "flags": "",
+   "text": "ask Ada Lovelace or Alan Turing today",
+   "matches": [
+    "Ada Lovelace",
+    "Alan Turing"
+   ],
+   "note": "A rough guess at names, with many misses."
+  }
+ ]
+}

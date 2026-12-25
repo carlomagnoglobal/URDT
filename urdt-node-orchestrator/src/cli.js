@@ -6,6 +6,8 @@
 //   node src/cli.js -p '(?<y>\d{4})' -F python --explain
 //   node src/cli.js doctor [--json]          which flavors are ready, and how to fix the rest
 //   node src/cli.js build-engines [--strict] [--only pcre2,go]  build the PCRE2, .NET, Java and Go helpers
+//   node src/cli.js examples [--category logs] [--use extract] [--search iso] [--json]
+//   node src/cli.js examples <id> [-F all]   run one example, on its own flavor unless told otherwise
 //   node src/cli.js serve [--port 4870] [--host 127.0.0.1]  the playground, in a browser
 import { readFileSync } from 'node:fs';
 import { Command } from 'commander';
@@ -29,6 +31,50 @@ if (subcommand === 'build-engines') {
   const results = buildEngines({ only });
   const ok = results.every((r) => r.status === 'built') || (!rest.includes('--strict') && !results.some((r) => r.status === 'failed'));
   process.exit(ok ? 0 : 1);
+}
+if (subcommand === 'examples') {
+  const { EXAMPLE_CATEGORIES, USES, getExample, listExamples } = await import('./examples/index.js');
+  const usage = `usage: urdt examples [--category <c>] [--use <u>] [--search <words>] [--json]
+       urdt examples <id> [-F <flavor> | -F all]
+categories: ${EXAMPLE_CATEGORIES.map((c) => c.id).join(', ')}
+uses: ${USES.join(', ')}`;
+  const fail = (message) => {
+    console.error(`error: ${message}\n${usage}`);
+    process.exit(1);
+  };
+  const options = {};
+  let id;
+  let json = false;
+  const names = { '--category': 'category', '--use': 'use', '--search': 'search', '-F': 'flavor', '--flavor': 'flavor' };
+  for (let i = 0; i < rest.length; i += 1) {
+    if (rest[i] === '--json') json = true;
+    else if (rest[i] === '--help' || rest[i] === '-h') {
+      console.log(usage);
+      process.exit(0);
+    } else if (Object.hasOwn(names, rest[i])) {
+      if (rest[i + 1] === undefined) fail(`${rest[i]} needs a value`);
+      options[names[rest[i]]] = rest[i += 1];
+    } else if (rest[i].startsWith('-') || id !== undefined) fail(`unexpected argument ${rest[i]}`);
+    else id = rest[i];
+  }
+  if (id !== undefined) {
+    const e = getExample(id);
+    if (!e) fail(`no example with id '${id}'`);
+    const flavor = options.flavor ?? e.flavor;
+    const result = await handleRequests({ pattern: e.pattern, flags: e.flags, targetText: e.text, source: e.flavor, flavor, timeoutMs: 2000 });
+    console.log(JSON.stringify({ example: e, result }, null, 2));
+    process.exit(result.isValid === false ? 1 : 0);
+  }
+  if (options.flavor !== undefined) fail('-F needs an example id');
+  if (options.category && !EXAMPLE_CATEGORIES.some((c) => c.id === options.category)) fail(`unknown category '${options.category}'`);
+  if (options.use && !USES.includes(options.use)) fail(`unknown use '${options.use}'`);
+  const found = listExamples(options);
+  if (json) console.log(JSON.stringify(found, null, 2));
+  else {
+    for (const e of found) console.log(`${e.id.padEnd(22)} ${e.use.padEnd(8)} ${e.flavor.padEnd(10)} ${e.title}`);
+    console.log(`\n${found.length} example${found.length === 1 ? '' : 's'}. Run one with: urdt examples <id> -F all`);
+  }
+  process.exit(0);
 }
 if (subcommand === 'serve') {
   const option = (name, fallback) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : fallback);

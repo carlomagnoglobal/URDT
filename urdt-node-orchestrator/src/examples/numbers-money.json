@@ -1,0 +1,224 @@
+{
+ "category": "numbers-money",
+ "title": "Numbers and money",
+ "examples": [
+  {
+   "id": "num-integer",
+   "title": "Signed integer",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[+-]?\\d+$",
+   "flags": "m",
+   "text": "42\n-7\n+0\n3.5\n1,000",
+   "matches": [
+    "42",
+    "-7",
+    "+0"
+   ],
+   "note": "Leading zeros are accepted."
+  },
+  {
+   "id": "num-decimal",
+   "title": "Decimal number",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^-?(?:\\d+(?:\\.\\d+)?|\\.\\d+)$",
+   "flags": "m",
+   "text": "3.14\n.5\n-2\n1.\nabc",
+   "matches": [
+    "3.14",
+    ".5",
+    "-2"
+   ],
+   "note": "Dot as the decimal mark only."
+  },
+  {
+   "id": "num-scientific",
+   "title": "Scientific notation",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[-+]?\\b\\d+(?:\\.\\d+)?[eE][-+]?\\d+\\b",
+   "flags": "",
+   "text": "c = 2.998e8, h = 6.626E-34, e5",
+   "matches": [
+    "2.998e8",
+    "6.626E-34"
+   ],
+   "note": "Needs a digit before the exponent."
+  },
+  {
+   "id": "num-thousands",
+   "title": "Thousands with commas",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d{1,3}(?:,\\d{3})*(?:\\.\\d+)?$",
+   "flags": "m",
+   "text": "1,234,567.89\n999\n12,34\n1234",
+   "matches": [
+    "1,234,567.89",
+    "999"
+   ],
+   "note": "US style separators only."
+  },
+  {
+   "id": "num-european",
+   "title": "European number format",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d{1,3}(?:\\.\\d{3})*,\\d\\d$",
+   "flags": "m",
+   "text": "1.234,56\n0,99\n1,234.56",
+   "matches": [
+    "1.234,56",
+    "0,99"
+   ],
+   "note": "Requires two decimals."
+  },
+  {
+   "id": "money-usd",
+   "title": "Dollar amounts",
+   "use": "extract",
+   "flavor": "javascript",
+   "pattern": "\\$\\s?(?<amount>\\d{1,3}(?:,\\d{3})*(?:\\.\\d\\d)?)(?!\\d)",
+   "flags": "",
+   "text": "Total $1,299.00, tip $ 5 and 7 euros.",
+   "matches": [
+    "$1,299.00",
+    "$ 5"
+   ],
+   "note": "Amounts of 1000 or more need commas."
+  },
+  {
+   "id": "money-code",
+   "title": "Amount with currency code",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<code>USD|EUR|GBP|MXN|JPY) ?(?<amount>\\d+(?:\\.\\d{1,2})?)\\b",
+   "flags": "",
+   "text": "USD 20.50, EUR7 and XYZ 3",
+   "matches": [
+    "USD 20.50",
+    "EUR7"
+   ],
+   "note": "A fixed list of five codes."
+  },
+  {
+   "id": "num-percent",
+   "title": "Percentages",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "-?\\d+(?:\\.\\d+)?\\s?%",
+   "flags": "",
+   "text": "up 12.5%, down -3 %, 100 percent",
+   "matches": [
+    "12.5%",
+    "-3 %"
+   ],
+   "note": "The percent sign only, not the word."
+  },
+  {
+   "id": "num-hex",
+   "title": "Hexadecimal literal",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b0[xX][0-9a-fA-F]+\\b",
+   "flags": "",
+   "text": "mask 0xFF, addr 0x7ffe0, 0xZZ",
+   "matches": [
+    "0xFF",
+    "0x7ffe0"
+   ],
+   "note": "No digit separators or suffixes."
+  },
+  {
+   "id": "num-binary",
+   "title": "Binary literal",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b0[bB][01]+\\b",
+   "flags": "",
+   "text": "0b1010 and 0B1, not 0b102",
+   "matches": [
+    "0b1010",
+    "0B1"
+   ],
+   "note": "No digit separators."
+  },
+  {
+   "id": "num-roman",
+   "title": "Roman numeral",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?=[MDCLXVI])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$",
+   "flags": "m",
+   "text": "XIV\nMMXXVI\nIIII\nVX",
+   "matches": [
+    "XIV",
+    "MMXXVI"
+   ],
+   "note": "Stops at 3999."
+  },
+  {
+   "id": "num-ordinal",
+   "title": "English ordinals",
+   "use": "find",
+   "flavor": "javascript",
+   "pattern": "\\b\\d*(?:1st|2nd|3rd|[04-9]th|1[123]th)\\b",
+   "flags": "i",
+   "text": "1st, 2nd, 3RD, 11th, 22nd, 5st",
+   "matches": [
+    "1st",
+    "2nd",
+    "3RD",
+    "11th",
+    "22nd"
+   ],
+   "note": "Also accepts 11st, since 1st may follow any digits."
+  },
+  {
+   "id": "num-range-255",
+   "title": "Integer from 0 to 255",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)$",
+   "flags": "m",
+   "text": "0\n99\n255\n256\n-1",
+   "matches": [
+    "0",
+    "99",
+    "255"
+   ],
+   "note": "Accepts a leading zero such as 07."
+  },
+  {
+   "id": "num-measure",
+   "title": "Number with a unit",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?<value>\\d+(?:\\.\\d+)?)\\s?(?<unit>kg|g|km|cm|mm|m|GB|MB)\\b",
+   "flags": "",
+   "text": "5 kg, 1.5km, 20 MB, 3 min",
+   "matches": [
+    "5 kg",
+    "1.5km",
+    "20 MB"
+   ],
+   "note": "Only the listed units."
+  },
+  {
+   "id": "num-split",
+   "title": "Split a list of numbers",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "[\\s,;]+",
+   "flags": "",
+   "text": "1, 2;3   4",
+   "matches": [
+    ", ",
+    ";",
+    "   "
+   ],
+   "note": "The matches are the separators; breaks numbers written with commas."
+  }
+ ]
+}

@@ -1,0 +1,212 @@
+{
+ "category": "email-phone",
+ "title": "Email and phone",
+ "examples": [
+  {
+   "id": "mail-simple",
+   "title": "Email address, practical check",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+   "flags": "m",
+   "text": "ana@example.com\na@b.co\nno-at.example.com\ntwo@@x.com",
+   "matches": [
+    "ana@example.com",
+    "a@b.co"
+   ],
+   "note": "Only a sanity check; send a message to confirm an address."
+  },
+  {
+   "id": "mail-find",
+   "title": "Email addresses in text",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+\\b",
+   "flags": "",
+   "text": "Write to ana.li+news@example.org or bo@test.io.",
+   "matches": [
+    "ana.li+news@example.org",
+    "bo@test.io"
+   ],
+   "note": "Does not cover quoted local parts."
+  },
+  {
+   "id": "mail-parts",
+   "title": "User and domain of an address",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<user>[\\w.+-]+)@(?<domain>[\\w-]+(?:\\.[\\w-]+)+)",
+   "flags": "",
+   "text": "root@mail.example.com",
+   "matches": [
+    "root@mail.example.com"
+   ],
+   "note": "ASCII-style addresses."
+  },
+  {
+   "id": "mail-strict-local",
+   "title": "No leading, trailing or double dots",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[\\w+-]+(?:\\.[\\w+-]+)*@[\\w-]+(?:\\.[\\w-]+)+$",
+   "flags": "m",
+   "text": "a.b@x.com\n.a@x.com\na..b@x.com\na.@x.com",
+   "matches": [
+    "a.b@x.com"
+   ],
+   "note": "Stricter than the standard about symbols."
+  },
+  {
+   "id": "mail-header",
+   "title": "Name and address header",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<name>[^<\\n]*?)\\s*<(?<address>[^>\\n]+)>$",
+   "flags": "m",
+   "text": "Ana Li <ana@example.com>",
+   "matches": [
+    "Ana Li <ana@example.com>"
+   ],
+   "note": "No commas between several recipients."
+  },
+  {
+   "id": "mail-mask",
+   "title": "Characters to mask in an address",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<=^.)[^@\\n]+(?=@)",
+   "flags": "m",
+   "text": "ana.li@example.com",
+   "matches": [
+    "na.li"
+   ],
+   "note": "Uses lookarounds, so Go and Rust cannot run it."
+  },
+  {
+   "id": "mail-domain-list",
+   "title": "Addresses at chosen domains",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[\\w.+-]+@(?:example\\.com|example\\.org)\\b",
+   "flags": "i",
+   "text": "a@example.com b@Example.ORG c@example.net",
+   "matches": [
+    "a@example.com",
+    "b@Example.ORG"
+   ],
+   "note": "Would also match the start of example.com.evil.test."
+  },
+  {
+   "id": "phone-e164",
+   "title": "E.164 phone number",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\+[1-9]\\d{6,14}$",
+   "flags": "m",
+   "text": "+14155550123\n+525512345678\n4155550123\n+0123456",
+   "matches": [
+    "+14155550123",
+    "+525512345678"
+   ],
+   "note": "Does not check the country code."
+  },
+  {
+   "id": "phone-us",
+   "title": "US phone number",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?:\\(\\d{3}\\) ?|\\b\\d{3}[-. ])\\d{3}[-. ]\\d{4}\\b",
+   "flags": "",
+   "text": "(415) 555-0123, 212.555.0199, 5550100",
+   "matches": [
+    "(415) 555-0123",
+    "212.555.0199"
+   ],
+   "note": "No country code or extension."
+  },
+  {
+   "id": "phone-us-parts",
+   "title": "Area code, exchange and line",
+   "use": "extract",
+   "flavor": "javascript",
+   "pattern": "\\(?\\b(?<area>[2-9]\\d\\d)\\)?[-. ]?(?<exchange>\\d{3})[-. ]?(?<line>\\d{4})\\b",
+   "flags": "",
+   "text": "call 415-555-0123",
+   "matches": [
+    "415-555-0123"
+   ],
+   "note": "Unbalanced parentheses slip through."
+  },
+  {
+   "id": "phone-intl",
+   "title": "International number with spaces",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\+\\d{1,3}(?:[ -]?\\d{2,4}){2,4}\\b",
+   "flags": "",
+   "text": "UK +44 20 7946 0958, MX +52 55 1234 5678",
+   "matches": [
+    "+44 20 7946 0958",
+    "+52 55 1234 5678"
+   ],
+   "note": "Needs the leading plus."
+  },
+  {
+   "id": "phone-extension",
+   "title": "Extension",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:ext\\.?|extension|x)\\s?(?<ext>\\d{1,6})\\b",
+   "flags": "i",
+   "text": "ext. 204, Extension 9, x31",
+   "matches": [
+    "ext. 204",
+    "Extension 9",
+    "x31"
+   ],
+   "note": "Also matches sizes written like x31."
+  },
+  {
+   "id": "phone-digits",
+   "title": "Non-digits to strip from a number",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "[^\\d+]+",
+   "flags": "",
+   "text": "+1 (415) 555-0123",
+   "matches": [
+    " (",
+    ") ",
+    "-"
+   ],
+   "note": "The matches are what you would remove."
+  },
+  {
+   "id": "mail-list-split",
+   "title": "Split a recipient list",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "\\s*[;,]\\s*",
+   "flags": "",
+   "text": "a@x.com; b@y.com ,c@z.com",
+   "matches": [
+    "; ",
+    " ,"
+   ],
+   "note": "The matches are the separators; breaks quoted names with commas."
+  },
+  {
+   "id": "phone-vanity",
+   "title": "Vanity phone number",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b1-800-[A-Z0-9]{7}\\b",
+   "flags": "",
+   "text": "1-800-FLOWERS or 1-800-555-0100",
+   "matches": [
+    "1-800-FLOWERS"
+   ],
+   "note": "Seven characters without inner hyphens."
+  }
+ ]
+}
