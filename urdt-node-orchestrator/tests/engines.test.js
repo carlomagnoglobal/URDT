@@ -5,11 +5,14 @@ import { runEngine, runAllFlavors } from '../src/engines/index.js';
 import { runJavaScript } from '../src/engines/javascript.js';
 
 const values = (r) => r.matches.map((m) => m.value);
+// Emacs writes these with its own syntax: no \\d, and groups are \\( \\).
+const EMACS = { '\\d+': '[0-9]+', '(ab': '\\(ab' };
+const spelled = (flavor, pattern) => (flavor === 'emacs' ? EMACS[pattern] ?? pattern : pattern);
 const indexes = (r) => r.matches.map((m) => m.index);
 
 test('every flavor finds the same numbers with the same indexes', async () => {
   for (const flavor of FLAVORS) {
-    const r = await runEngine(flavor, { pattern: '\\d+', target: 'a1 bb22 c333' });
+    const r = await runEngine(flavor, { pattern: spelled(flavor, '\\d+'), target: 'a1 bb22 c333' });
     assert.equal(r.isValid, true, `${flavor}: ${r.error?.message}`);
     assert.deepEqual(values(r), ['1', '22', '333'], flavor);
     assert.deepEqual(indexes(r), [1, 5, 9], flavor);
@@ -86,7 +89,7 @@ test('unsupported flags are rejected per flavor', async () => {
 
 test('invalid patterns are reported on every flavor', async () => {
   for (const flavor of FLAVORS) {
-    const r = await runEngine(flavor, { pattern: '(ab', target: 'ab' });
+    const r = await runEngine(flavor, { pattern: spelled(flavor, '(ab'), target: 'ab' });
     assert.equal(r.isValid, false, flavor);
     assert.ok(r.error?.message, flavor);
   }

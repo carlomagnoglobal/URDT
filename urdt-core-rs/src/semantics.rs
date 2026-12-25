@@ -26,6 +26,9 @@ pub enum Space {
     /// glibc's iswspace: ASCII whitespace and Unicode spaces such as U+2028 and
     /// U+3000, but neither U+0085 nor the no-break spaces.
     Glibc,
+    /// Emacs's whitespace syntax (standard syntax table): tab, newline, form
+    /// feed, carriage return, space, U+00A0 and U+3000; not the vertical tab or U+0085.
+    Emacs,
 }
 
 #[derive(Serialize, Clone, Copy, Debug)]
@@ -61,6 +64,8 @@ pub struct Semantics {
     pub leftmost_longest: bool,
     /// \d, [[:digit:]] and [[:xdigit:]] are ASCII even where letters are Unicode.
     pub posix_digit_ascii: bool,
+    /// \w includes `_` (everywhere but Emacs, where `_` has symbol syntax).
+    pub word_has_underscore: bool,
 }
 
 const ASCII_SPACE_WITH_VT: &str = "\t\n\u{B}\u{C}\r ";
@@ -83,6 +88,7 @@ const BASE: Semantics = Semantics {
     newline_flag_restricts: false,
     leftmost_longest: false,
     posix_digit_ascii: false,
+    word_has_underscore: true,
 };
 
 /// Semantics for `flavor`, in FLAVORS order. `None` for an unknown flavor.
@@ -182,7 +188,19 @@ pub fn semantics(flavor: &str) -> Option<&'static Semantics> {
         crlf_single_break: true,
         ..BASE
     };
-    const TABLE: [&Semantics; 12] = [&JAVASCRIPT, &PCRE2, &PERL, &PYTHON, &DOTNET, &JAVA, &RUBY, &GO, &RUST, &POSIX, &CPP, &ICU];
+    // Emacs, matching strings with the standard syntax table: ^ and $ always
+    // match at line breaks, . never matches a newline, \w has no underscore.
+    const EMACS: Semantics = Semantics {
+        anchors_always_multiline: true,
+        unicode_digit: false,
+        space: Space::Emacs,
+        runtime_flags: "i",
+        caret_after_final_break: true,
+        posix_digit_ascii: true,
+        word_has_underscore: false,
+        ..BASE
+    };
+    const TABLE: [&Semantics; 13] = [&JAVASCRIPT, &PCRE2, &PERL, &PYTHON, &DOTNET, &JAVA, &RUBY, &GO, &RUST, &POSIX, &CPP, &ICU, &EMACS];
 
     let column = FLAVORS.iter().position(|f| *f == flavor)?;
     TABLE.get(column).copied()

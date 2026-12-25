@@ -1,9 +1,9 @@
 ^\s*#.*$   [python flags: m]
 ├─ ^     the start of a line (after a newline)
-│        ↳ ^ and $ under m: lines end only at a newline in pcre2, perl, python, .NET, ruby, go, rust, posix; javascript also ends lines at a carriage return, U+2028 (line separator), and U+2029 (paragraph separator); java, icu also end lines at a carriage return, U+0085 (next line), U+2028 (line separator), and U+2029 (paragraph separator), and \r\n counts as one break; cpp also ends lines at a carriage return
+│        ↳ ^ and $ under m: lines end only at a newline in pcre2, perl, python, .NET, ruby, go, rust, posix, emacs; javascript also ends lines at a carriage return, U+2028 (line separator), and U+2029 (paragraph separator); java, icu also end lines at a carriage return, U+0085 (next line), U+2028 (line separator), and U+2029 (paragraph separator), and \r\n counts as one break; cpp also ends lines at a carriage return
 ├─ \s*   whitespace, zero or more times
-│        ↳ \s: all Unicode whitespace in pcre2, perl, python, .NET, rust, icu; javascript's set (no U+0085) in javascript; ASCII only in java, ruby, go; musl's set (U+0085, but no no-break spaces) in posix; glibc's set (no U+0085 or no-break spaces) in cpp
+│        ↳ \s: all Unicode whitespace in pcre2, perl, python, .NET, rust, icu; javascript's set (no U+0085) in javascript; ASCII only in java, ruby, go; musl's set (U+0085, but no no-break spaces) in posix; glibc's set (no U+0085 or no-break spaces) in cpp; Emacs's whitespace syntax (no vertical tab or U+0085) in emacs
 ├─ #     the character "#"
 ├─ .*    any character except a newline, zero or more times
-│        ↳ .: only a newline is excluded in pcre2, perl, python, .NET, ruby, go, rust; javascript, cpp also exclude a carriage return, U+2028 (line separator), and U+2029 (paragraph separator); java, icu also exclude a carriage return, U+0085 (next line), U+2028 (line separator), and U+2029 (paragraph separator); in posix it matches everything unless m
+│        ↳ .: only a newline is excluded in pcre2, perl, python, .NET, ruby, go, rust, emacs; javascript, cpp also exclude a carriage return, U+2028 (line separator), and U+2029 (paragraph separator); java, icu also exclude a carriage return, U+0085 (next line), U+2028 (line separator), and U+2029 (paragraph separator); in posix it matches everything unless m
 └─ $     the end of a line (before a newline)

@@ -48,7 +48,7 @@ test('serves the snippet module the page imports', async () => {
 test('lists the flavors and the flags each supports, as plain arrays', async () => {
   const res = await call('/api/flavors');
   const info = JSON.parse(res.body);
-  assert.equal(info.flavors.length, 12);
+  assert.equal(info.flavors.length, 13);
   assert.deepEqual(info.flags.posix, ['i', 'm']);
   assert.deepEqual(info.flags.ruby, ['i', 's', 'x']);
   assert.equal(info.timeoutMs, 200);
@@ -61,7 +61,7 @@ test('runs a batch: every flavor plus an explanation', async () => {
   ]));
   assert.equal(res.status, 200);
   const [all, explanation] = JSON.parse(res.body);
-  assert.equal(all.results.length, 12);
+  assert.equal(all.results.length, 13);
   assert.ok(all.consensus.agreeOnMatches);
   assert.equal(all.results.find((r) => r.flavor === 'python').pattern, '(?P<y>\\d{4})');
   assert.ok(explanation.ok);

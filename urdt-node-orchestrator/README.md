@@ -1,9 +1,9 @@
 # @urdt/core
 
-Run, validate, translate and explain regular expressions on twelve real
+Run, validate, translate and explain regular expressions on thirteen real
 engines: JavaScript, PCRE2, Perl, Python, .NET, Java, Ruby, Go, Rust, POSIX
-ERE (the regex of `grep -E`, `sed -E` and `awk`), C++ `std::regex` and ICU
-(MySQL 8, Swift, R's stringi, Android).
+ERE (the regex of `grep -E`, `sed -E` and `awk`), C++ `std::regex`, ICU
+(MySQL 8, Swift, R's stringi, Android) and Emacs Lisp.
 
 ```bash
 npm install @urdt/core
@@ -14,7 +14,7 @@ npx urdt serve           # the playground: every flavor side by side, in a brows
 
 JavaScript, Rust, PCRE2, Go and POSIX work right away, with nothing but Node.
 Rust, PCRE2 (10.45), Go (1.24) and POSIX (musl) are bundled WebAssembly, the
-same on every machine. Python, Perl and Ruby need their runtime installed. .NET, Java,
+same on every machine. Python, Perl, Ruby and Emacs need their runtime installed. .NET, Java,
 C++ and ICU need their helper built once with `urdt build-engines`, which uses whichever
 toolchains the machine has.
 

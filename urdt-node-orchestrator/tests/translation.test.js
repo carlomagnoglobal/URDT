@@ -80,6 +80,15 @@ const CONSTRUCTS = [
   { name: 'ICU Unicode digits and POSIX digits', source: 'icu', pattern: '\\d+-[[:digit:]]+', targets: ['٢٠٢٥-١١ 2024-05'] },
   { name: 'ICU line anchors under m', source: 'icu', pattern: '^b$', flags: 'm', targets: ['a\r\nb\r\nc', 'a\u0085b', 'b\n'] },
   { name: 'ICU possessive and atomic', source: 'icu', pattern: '(?>a+)b|c++d', targets: ['aab ccd'] },
+  // Emacs regex: \\( \\) \\| \\{ \\} are structure; ( ) | { } are text.
+  { name: 'Emacs groups and alternation', source: 'emacs', pattern: '\\(ab\\|cd\\)\\{2\\}(x)', targets: ['abcd(x) abab(x)'] },
+  { name: 'Emacs backreference', source: 'emacs', pattern: '\\([a-z]\\)\\1', targets: ['aa ab bb'] },
+  { name: 'Emacs text anchors', source: 'emacs', pattern: "\\`a\\|b\\'", targets: ['ab', 'ba\nab'] },
+  { name: "Emacs's line-based ^ and $", source: 'emacs', pattern: '^b$', targets: ['a\nb\nc', 'b\n'] },
+  { name: "Emacs's \\w without _", source: 'emacs', pattern: '\\w+', targets: ['é_1 x'] },
+  { name: 'Emacs whitespace syntax', source: 'emacs', pattern: 'a\\s-b', targets: ['a b', 'a\u000bb', 'a\u00a0b', 'a\nb'] },
+  { name: 'Emacs word anchors', source: 'emacs', pattern: '\\<ab\\>', targets: ['ab cab ab_'] },
+  { name: 'Emacs lazy quantifier', source: 'emacs', pattern: '<.+?>', targets: ['<a><b>'] },
 ];
 
 async function run(flavor, pattern, flags, targets) {
@@ -163,6 +172,10 @@ const MUST_TRANSLATE = [
   ['POSIX stacked quantifiers', 'posix', 'pcre2', '(?:a+)?b'],
   ['named backreference into C++', 'pcre2', 'cpp', '(ab)x\\1'],
   ['dot matches newline into C++', 'pcre2', 'cpp', 'a[\\s\\S]b'],
+  ['Emacs groups and alternation', 'emacs', 'pcre2', '(ab|cd){2}\\(x\\)'],
+  ['Emacs backreference', 'emacs', 'java', '([a-z])\\1'],
+  ["Emacs's \\w without _", 'emacs', 'pcre2', '[^\\W_]+'],
+  ['named groups into POSIX', 'pcre2', 'emacs', '\\([[:digit:]]\\{4\\}\\)-\\(?:[[:digit:]][[:digit:]]\\)'],
 ];
 
 const MUST_REFUSE = [
@@ -179,6 +192,8 @@ const MUST_REFUSE = [
   ['possessive quantifier', 'pcre2', 'posix'],
   ['lookbehind', 'pcre2', 'cpp'],
   ['inline flag', 'pcre2', 'cpp'],
+  ['lookbehind', 'pcre2', 'emacs'],
+  ['possessive quantifier', 'pcre2', 'emacs'],
 ];
 
 test('the promised rewrites happen, and translate faithfully', async () => {

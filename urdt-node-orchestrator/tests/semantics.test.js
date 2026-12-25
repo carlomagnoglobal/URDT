@@ -8,7 +8,10 @@ import { semantics_table, feature_support } from '../native/urdt-wasm/urdt_core_
 
 const table = JSON.parse(semantics_table());
 const features = JSON.parse(feature_support()).features;
-const matches = async (flavor, pattern, target) => {
+// Emacs has no \\d or \\s; its own spellings mean the same here.
+const DIALECT = { emacs: { '\\d': '[[:digit:]]', '\\s': '\\s-', 'a|ab': 'a\\|ab' } };
+const matches = async (flavor, written, target) => {
+  const pattern = DIALECT[flavor]?.[written] ?? written;
   const r = await runEngine(flavor, { pattern, target });
   assert.equal(r.isValid, true, `${flavor} ${pattern}: ${r.error?.message}`);
   return r.matches.length > 0;
@@ -32,6 +35,7 @@ for (const flavor of FLAVORS) {
     assert.equal(await matches(flavor, '^b', 'a\nb'), s.anchors_always_multiline, '^ after a newline without m');
     assert.equal(await matches(flavor, '\\d', '٣'), s.unicode_digit, '\\d on an Arabic-Indic digit');
     assert.equal(await matches(flavor, '\\w', 'é'), s.unicode_word, '\\w on é');
+    assert.equal(await matches(flavor, '\\w', '_'), s.word_has_underscore, '\\w on _');
 
     // \s: Unicode, JavaScript's own set, or a listed ASCII set.
     const nbsp = await matches(flavor, '\\s', ' ');
@@ -44,6 +48,9 @@ for (const flavor of FLAVORS) {
       assert.deepEqual([nbsp, nel], [true, false], '\\s is JavaScript\'s set');
     } else if (s.space === 'posix') {
       assert.deepEqual([nbsp, nel], [false, true], "\\s is musl's set");
+    } else if (s.space === 'emacs') {
+      assert.deepEqual([nbsp, nel], [true, false], "\\s is Emacs's whitespace syntax");
+      assert.equal(await matches(flavor, '\\s', '\u000b'), false, 'no vertical tab');
     } else if (s.space === 'glibc') {
       assert.deepEqual([nbsp, nel], [false, false], "\\s is glibc's set");
     } else {
@@ -66,11 +73,11 @@ for (const flavor of FLAVORS) {
     }
     // Leftmost-longest: a|ab on "ab" is "ab" in POSIX, "a" in every backtracking flavor.
     // (Go and Rust are not backtracking, but take the leftmost-first match too.)
-    const alternation = await runEngine(flavor, { pattern: 'a|ab', target: 'ab' });
+    const alternation = await runEngine(flavor, { pattern: DIALECT[flavor]?.['a|ab'] ?? 'a|ab', target: 'ab' });
     assert.equal(alternation.matches[0].value === 'ab', s.leftmost_longest, 'a|ab picks the longest');
 
-    // Under m (Ruby is always line-based and takes no m flag): what ends a line.
-    const m = flavor === 'ruby' ? '' : 'm';
+    // Under m (Ruby's and Emacs's ^ and $ are always line-based; they take no m flag): what ends a line.
+    const m = s.runtime_flags.includes('m') ? 'm' : '';
     const positions = async (pattern, target) => {
       const r = await runEngine(flavor, { pattern, flags: m, target });
       assert.equal(r.isValid, true, `${flavor} ${pattern}: ${r.error?.message}`);

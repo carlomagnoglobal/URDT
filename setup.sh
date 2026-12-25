@@ -111,11 +111,12 @@ if ! perl -MJSON::PP -MEncode -e 1 &> /dev/null; then
     sudo apt-get update -y && sudo apt-get install -y perl
 fi
 
-# --- Step 5d: Java 21, Go and Ruby runtimes for the Java, Go and Ruby engines ---
+# --- Step 5d: Java 21, Go, Ruby and Emacs for the Java, Go, Ruby and Emacs engines ---
 MISSING_PKGS=()
 command -v javac &> /dev/null || MISSING_PKGS+=(openjdk-21-jdk-headless)
 command -v go &> /dev/null || MISSING_PKGS+=(golang-go)
 command -v ruby &> /dev/null || MISSING_PKGS+=(ruby)
+command -v emacs &> /dev/null || MISSING_PKGS+=(emacs-nox)
 if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
     info "Installing engine runtimes: ${MISSING_PKGS[*]}"
     sudo apt-get update -y && sudo apt-get install -y "${MISSING_PKGS[@]}"

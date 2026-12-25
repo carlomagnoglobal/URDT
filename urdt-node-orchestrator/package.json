@@ -1,7 +1,7 @@
 {
   "name": "@urdt/core",
   "version": "1.0.0",
-  "description": "Universal Regex Designer & Tester: run, validate, translate and explain regular expressions on twelve real engines, from JavaScript and PCRE2 to POSIX grep, C++ and ICU",
+  "description": "Universal Regex Designer & Tester: run, validate, translate and explain regular expressions on thirteen real engines, from JavaScript and PCRE2 to POSIX grep, C++, ICU and Emacs",
   "keywords": [
     "regex",
     "regular-expression",
@@ -17,6 +17,7 @@
     "grep",
     "cpp",
     "icu",
+    "emacs",
     "translator",
     "playground",
     "tester"
@@ -57,6 +58,7 @@
     "engines/python/urdt_match.py",
     "engines/perl/urdt_match.pl",
     "engines/ruby/urdt_match.rb",
+    "engines/emacs/urdt_match.el",
     "engines/cpp/urdt_match.cpp",
     "engines/icu/urdt_match.cpp",
     "engines/go/go.mod",

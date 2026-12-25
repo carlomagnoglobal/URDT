@@ -125,6 +125,22 @@ function swift(pattern, flags) {
   return `import Foundation\n\n// ICU regex, as in NSRegularExpression (and MySQL 8, R's stringi, Android).\nlet regex = try NSRegularExpression(pattern: ${hashes}"${body}"${hashes}, options: [${options.join(', ')}])\nlet matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))\n    .map { String(text[Range($0.range, in: text)!]) }`;
 }
 
+function emacsLisp(pattern, flags) {
+  // A Lisp string: only \ and " are escaped. The regex itself keeps its own
+  // backslashes, so \( becomes "\\(" in the source, as Emacs users write it.
+  const literal = `"${pattern.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  return `;; Classes such as \\w follow the syntax table; URDT uses the standard one.
+(setq matches
+      (with-syntax-table (standard-syntax-table)
+        (let ((case-fold-search ${flags.includes('i') ? 't' : 'nil'})
+              (start 0)
+              (found nil))
+          (while (and (<= start (length text)) (string-match ${literal} text start))
+            (push (match-string 0 text) found)
+            (setq start (if (= (match-end 0) (match-beginning 0)) (1+ (match-end 0)) (match-end 0))))
+          (nreverse found))))`;
+}
+
 const SNIPPETS = {
   javascript: { language: 'JavaScript', make: javascript },
   pcre2: { language: 'PHP', make: php },
@@ -138,6 +154,7 @@ const SNIPPETS = {
   posix: { language: 'Shell (grep -E)', make: posix },
   cpp: { language: 'C++', make: cpp },
   icu: { language: 'Swift', make: swift },
+  emacs: { language: 'Emacs Lisp', make: emacsLisp },
 };
 
 /**

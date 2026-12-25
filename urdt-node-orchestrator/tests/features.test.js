@@ -28,7 +28,7 @@ test('the universal parser recognises the feature each probe exercises', () => {
 for (const flavor of FLAVORS) {
   test(`support table matches the real ${flavor} engine`, async () => {
     for (const [feature, probe] of Object.entries(PROBES)) {
-      const r = await runEngine(flavor, { pattern: probe.pattern, target: probe.target });
+      const r = await runEngine(flavor, { pattern: probe.dialects?.[flavor] ?? probe.pattern, target: probe.target });
       const matched = r.isValid && JSON.stringify(r.matches.map((m) => m.value)) === JSON.stringify(probe.expect);
       const measured = matched ? 'supported' : r.isValid ? 'different_meaning' : 'rejected';
       assert.equal(measured, matrix.features[feature][flavor], `${flavor} / ${feature}`);
@@ -74,10 +74,10 @@ test('validatePattern: the engine decides, the core explains', async () => {
 
 test('validateAllFlavors lists where a pattern is and is not valid', async () => {
   const out = await validateAllFlavors({ pattern: '(?<=a)b', source: 'pcre2' });
-  // Go, Rust, POSIX and C++ have no lookbehind, so the translator cannot express the pattern there.
-  assert.deepEqual(out.notExpressibleIn.sort(), ['cpp', 'go', 'posix', 'rust']);
+  // Go, Rust, POSIX, C++ and Emacs have no lookbehind, so the translator cannot express the pattern there.
+  assert.deepEqual(out.notExpressibleIn.sort(), ['cpp', 'emacs', 'go', 'posix', 'rust']);
   assert.deepEqual(out.invalidIn, []);
-  assert.equal(out.validIn.length, FLAVORS.length - 4);
+  assert.equal(out.validIn.length, FLAVORS.length - 5);
   assert.ok(out.results.filter((r) => !r.skipped).every((r) => r.coreAgrees), 'static check agrees with every engine');
 
   // Validating as written, without translating, Go's own engine rejects it.

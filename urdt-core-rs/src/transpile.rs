@@ -18,7 +18,8 @@ use crate::syntax::{self, Node, Token};
 /// `posix` is POSIX ERE (regcomp with REG_EXTENDED), as musl implements it.
 /// `cpp` is C++ std::regex with the ECMAScript grammar, as libstdc++ implements it.
 /// `icu` is ICU's regex (MySQL 8, Swift's NSRegularExpression, R's stringi, Android).
-pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET", "java", "ruby", "go", "rust", "posix", "cpp", "icu"];
+/// `emacs` is Emacs Lisp regex, as `string-match` reads it.
+pub const FLAVORS: &[&str] = &["javascript", "pcre2", "perl", "python", ".NET", "java", "ruby", "go", "rust", "posix", "cpp", "icu", "emacs"];
 
 pub fn check_flavor(flavor: &str) -> Result<(), String> {
     if FLAVORS.contains(&flavor) {
@@ -78,6 +79,9 @@ pub fn translate(pattern: &str, from: &str, to: &str, flags: &str) -> Result<Tra
         }
     }
 
+    if parsed.explicit_numbering {
+        return Err("explicitly numbered groups \\(?N:…\\) are not translated".to_string());
+    }
     let mut groups = Vec::new();
     collect_groups(&parsed.ast, &mut groups);
     let mut group_starts = Vec::new();
@@ -116,6 +120,7 @@ pub fn translate(pattern: &str, from: &str, to: &str, flags: &str) -> Result<Tra
         // `extended` follows the target: literal spaces need escaping only if it runs in x mode.
         mode: Mode { multiline: flags.contains('m'), dotall: flags.contains('s'), extended: out.flags.contains('x') },
         out,
+        source_len: pattern.encode_utf16().count(),
     };
     let text = emitter.emit(&parsed.ast)?;
     emitter.out.pattern = text;
@@ -376,6 +381,8 @@ struct Emitter<'a> {
     group_starts: Vec<usize>,
     mode: Mode,
     out: Translation,
+    /// UTF-16 length of the source pattern.
+    source_len: usize,
 }
 
 impl Emitter<'_> {
@@ -387,6 +394,31 @@ impl Emitter<'_> {
 
     fn source_is_posix(&self) -> bool {
         self.from == "posix"
+    }
+
+    /// Emacs writes groups, alternation and intervals with a backslash, and
+    /// its brackets follow POSIX rules (no escapes inside).
+    fn target_is_emacs(&self) -> bool {
+        self.to == "emacs"
+    }
+
+    /// Brackets where a backslash is literal: posix and emacs.
+    fn posix_brackets(&self) -> bool {
+        self.target_is_posix() || self.target_is_emacs()
+    }
+
+    /// `open` + `body` + the closing parenthesis, spelled for the target.
+    fn wrap(&self, open: &str, body: &str) -> String {
+        if self.target_is_emacs() {
+            let open = match open {
+                "(" => "\\(",
+                "(?:" => "\\(?:",
+                other => other,
+            };
+            format!("{open}{body}\\)")
+        } else {
+            format!("{open}{body})")
+        }
     }
 
     /// The target has no named groups (posix, cpp): names are written as plain
@@ -500,7 +532,7 @@ impl Emitter<'_> {
             Token::Dot => self.dot(),
             Token::Class(items) => self.class(items, false, node),
             Token::NegatedClass(items) => self.class(items, true, node),
-            Token::Assertion(text) => self.assertion(text),
+            Token::Assertion(text) => self.assertion(text, node),
             Token::KeepOut => {
                 self.require(Feature::KeepOut)?;
                 Ok("\\K".to_string())
@@ -546,14 +578,19 @@ impl Emitter<'_> {
                 } else {
                     open
                 };
-                Ok(format!("{open}{})", self.emit(inner)?))
+                let body = self.emit(inner)?;
+                Ok(self.wrap(&open, &body))
             }
             Token::Group { flags: None, inner } if self.target_is_posix() => {
                 self.rewrite("non-capturing group written as a capturing group: posix has no other kind".to_string());
                 self.out.group_names.push(None);
                 Ok(format!("({})", self.emit(inner)?))
             }
-            Token::Group { flags: None, inner } => Ok(format!("(?:{})", self.emit(inner)?)),
+            Token::Group { flags: None, inner } => {
+                let body = self.emit(inner)?;
+                Ok(self.wrap("(?:", &body))
+            }
+            Token::FlavorSpecific(text) => Err(format!("{text} is {}-only syntax, with no equivalent in {}", self.from, self.to)),
             Token::Group { flags: Some(flags), inner } => self.scoped_flags(flags, inner),
             Token::Lookaround { ahead, negated, inner } => {
                 self.require(if *ahead { Feature::Lookahead } else { Feature::Lookbehind })?;
@@ -583,7 +620,7 @@ impl Emitter<'_> {
             }
             Token::Alternation(branches) => {
                 let parts: Result<Vec<_>, _> = branches.iter().map(|b| self.emit(b)).collect();
-                Ok(parts?.join("|"))
+                Ok(parts?.join(if self.target_is_emacs() { "\\|" } else { "|" }))
             }
             Token::Concat(items) => {
                 let mut out = String::new();
@@ -593,7 +630,7 @@ impl Emitter<'_> {
                     let next_is_digit = matches!(items.get(i + 1).map(|n| &n.token), Some(Token::Literal(c)) if c.is_ascii_digit());
                     let numbered = matches!(item.token, Token::Backreference { index: Some(_), .. });
                     if numbered && next_is_digit {
-                        out.push_str(&format!("(?:{text})"));
+                        out.push_str(&self.wrap("(?:", &text));
                     } else {
                         out.push_str(&text);
                     }
@@ -605,6 +642,10 @@ impl Emitter<'_> {
 
     fn literal(&self, c: char) -> String {
         const META: &str = "\\^$.|?*+()[]{}";
+        if self.target_is_emacs() {
+            // Emacs: only these are special; ( ) | { } are plain characters.
+            return if "\\^$.*+?[".contains(c) { format!("\\{c}") } else { c.to_string() };
+        }
         if self.target_is_posix() {
             // Only these are special in POSIX ERE; `\` before anything else is
             // undefined, so `]`, `}` and control characters are written as themselves.
@@ -641,6 +682,10 @@ impl Emitter<'_> {
             return Ok(".".to_string());
         }
         if source.is_empty() {
+            if self.target_is_emacs() {
+                self.rewrite(format!(". written as [^z-a] (any character): in {} it matches line breaks too", self.from));
+                return Ok("[^z-a]".to_string());
+            }
             if self.target_is_posix() {
                 return Err("posix's . cannot match a newline under m (REG_NEWLINE), and posix has no other way to say \"any character\"".to_string());
             }
@@ -651,7 +696,7 @@ impl Emitter<'_> {
             ". spelled out: it excludes different line breaks in {} and {}",
             self.from, self.to
         ));
-        if self.target_is_posix() {
+        if self.posix_brackets() {
             let pieces: Vec<Piece> = source.chars().map(Piece::Char).collect();
             return posix_bracket(&pieces, true);
         }
@@ -669,7 +714,23 @@ impl Emitter<'_> {
         self.tgt.anchors_always_multiline || self.mode.multiline
     }
 
-    fn assertion(&mut self, text: &str) -> Result<String, String> {
+    fn assertion(&mut self, text: &str, node: &Node) -> Result<String, String> {
+        let emitted = self.assertion_text(text)?;
+        if !self.target_is_emacs() {
+            return Ok(emitted);
+        }
+        // Emacs spells the text anchors \` and \', and its ^ and $ are special
+        // only where a branch starts or ends, so elsewhere they get a shy group.
+        Ok(match emitted.as_str() {
+            "\\A" => "\\`".to_string(),
+            "\\z" => "\\'".to_string(),
+            "^" if node.span[0] != 0 => "\\(?:^\\)".to_string(),
+            "$" if node.span[1] != self.source_len => "\\(?:$\\)".to_string(),
+            _ => emitted,
+        })
+    }
+
+    fn assertion_text(&mut self, text: &str) -> Result<String, String> {
         let anchor = match text {
             "^" => if self.source_multiline() { Anchor::LineStart } else { Anchor::TextStart },
             "$" if self.source_multiline() => Anchor::LineEnd,
@@ -683,6 +744,16 @@ impl Emitter<'_> {
             "\\G" => {
                 self.require(Feature::ContinueAnchor)?;
                 return Ok("\\G".to_string());
+            }
+            "\\<" | "\\>" if self.from == "emacs" && self.target_is_emacs() => return Ok(text.to_string()),
+            "\\<" | "\\>" if self.from == "emacs" => {
+                let (look, feature) = if text == "\\<" { ("(?=\\w)", Feature::Lookahead) } else { ("(?<=\\w)", Feature::Lookbehind) };
+                self.require(feature)?;
+                self.warn(format!(
+                    "{text} written as \\b{look}: Emacs's word characters exclude _, {}'s include it",
+                    self.to
+                ));
+                return Ok(format!("\\b{look}"));
             }
             "\\<" | "\\>" => {
                 return Err(format!("{text} is a GNU/musl word anchor with no portable meaning"));
@@ -798,8 +869,25 @@ impl Emitter<'_> {
                 self.out.group_names.insert(slot, None);
                 body = format!("({body})");
             } else {
-                body = format!("(?:{body})");
+                body = self.wrap("(?:", &body);
             }
+        }
+        if self.target_is_emacs() && !possessive {
+            let count = match (min, max) {
+                (0, None) => "*".to_string(),
+                (1, None) => "+".to_string(),
+                (0, Some(1)) => "?".to_string(),
+                (n, Some(m)) if n == m => format!("\\{{{n}\\}}"),
+                (n, None) => format!("\\{{{n},\\}}"),
+                (n, Some(m)) => format!("\\{{{n},{m}\\}}"),
+            };
+            if !greedy {
+                if count.starts_with('\\') {
+                    return Err("emacs has no lazy \\{n,m\\}; only *? +? and ?? are lazy".to_string());
+                }
+                return Ok(format!("{body}{count}?"));
+            }
+            return Ok(format!("{body}{count}"));
         }
         if self.target_is_posix() {
             if !greedy {
@@ -847,7 +935,11 @@ impl Emitter<'_> {
         match (index, name) {
             (Some(n), _) => {
                 self.require(Feature::Backreference)?;
-                Ok(format!("\\{}", self.map_group_number(n)?))
+                let n = self.map_group_number(n)?;
+                if self.target_is_emacs() && n > 9 {
+                    return Err(format!("emacs backreferences go up to \\9; \\{n} has no equivalent"));
+                }
+                Ok(format!("\\{n}"))
             }
             (None, Some(name)) if name.starts_with('-') || name.starts_with('+') => self.relative_backreference(name, node),
             (None, Some(name)) => {
@@ -1041,12 +1133,6 @@ impl Emitter<'_> {
         let bare = !negated && items.len() == 1 && node.span[1] - node.span[0] == item_width;
         let negated_shorthand = items.iter().any(|i| matches!(i.as_str(), "\\D" | "\\W" | "\\S"));
 
-        if self.target_is_posix() {
-            if self.mode.multiline && (negated || negated_shorthand) {
-                self.warn("under m, posix's [^…] (and \\D, \\W, \\S) never match a newline".to_string());
-            }
-            return self.posix_class(items, negated);
-        }
         if self.source_is_posix() && self.mode.multiline && (negated || negated_shorthand) {
             if negated && !negated_shorthand {
                 // POSIX under m (REG_NEWLINE): [^…] never matches \n. Say so explicitly.
@@ -1059,6 +1145,27 @@ impl Emitter<'_> {
                 return out;
             }
             self.warn("under m, posix's \\D, \\W and \\S never match a newline".to_string());
+        }
+        if self.posix_brackets() {
+            if self.target_is_posix() && self.mode.multiline && (negated || negated_shorthand) {
+                self.warn("under m, posix's [^…] (and \\D, \\W, \\S) never match a newline".to_string());
+            }
+            return self.posix_class(items, negated);
+        }
+        // Emacs's \w has no underscore: [^\W_] elsewhere.
+        if self.from == "emacs" && !self.target_is_emacs() {
+            let word = |i: &String| i == "\\w" || i == "\\W";
+            if items.iter().any(word) {
+                if !bare || negated {
+                    return Err(format!("Emacs's \\w (no underscore) cannot be written inside a larger class for {}", self.to));
+                }
+                let upper = items[0] == "\\W";
+                self.rewrite(format!("Emacs's {} written as {}: its word characters exclude _", items[0], if upper { "[\\W_]" } else { "[^\\W_]" }));
+                if !self.tgt.unicode_word {
+                    self.warn(format!("Emacs's \\w covers Unicode letters and digits; {}'s \\w is ASCII", self.to));
+                }
+                return Ok(if upper { "[\\W_]" } else { "[^\\W_]" }.to_string());
+            }
         }
 
         if bare && items.first().is_some_and(|i| i == "\\R") {
@@ -1154,13 +1261,14 @@ impl Emitter<'_> {
         Ok(match kind {
             'd' => {
                 if self.src.unicode_digit {
-                    self.warn(format!("\\d matches Unicode digits in {} but [[:digit:]] only 0-9 in posix", self.from));
+                    self.warn(format!("\\d matches Unicode digits in {} but [[:digit:]] only 0-9 in {}", self.from, self.to));
                 }
-                self.rewrite("\\d written as [[:digit:]]: \\d is not portable POSIX".to_string());
+                self.rewrite(format!("\\d written as [[:digit:]] for {}", self.to));
                 vec![Piece::Class("digit".to_string())]
             }
+            'w' if self.src.unicode_word && !self.src.word_has_underscore => vec![Piece::Class("alnum".to_string())],
             'w' if self.src.unicode_word => {
-                self.rewrite("\\w written as [[:alnum:]_]: \\w is not portable POSIX".to_string());
+                self.rewrite(format!("\\w written as [[:alnum:]_] for {}", self.to));
                 vec![Piece::Class("alnum".to_string()), Piece::Char('_')]
             }
             'w' => {
@@ -1173,7 +1281,7 @@ impl Emitter<'_> {
                     members.chars().map(Piece::Char).collect()
                 }
                 _ => {
-                    self.warn(format!("\\s matches different whitespace in {} and posix's [[:space:]]", self.from));
+                    self.warn(format!("\\s matches different whitespace in {} and {}'s [[:space:]]", self.from, self.to));
                     vec![Piece::Class("space".to_string())]
                 }
             },
@@ -1463,6 +1571,40 @@ mod tests {
         }
         // Other targets report no group names.
         assert!(tr("(?<w>a)", "pcre2", "java", "").group_names.is_empty());
+    }
+
+    #[test]
+    fn emacs_output_uses_emacs_syntax() {
+        let out = tr("(?<y>\\d{4})-(?:a|b){2,3}(x)\\k<y>", "pcre2", "emacs", "");
+        assert_eq!(out.pattern, "\\([[:digit:]]\\{4\\}\\)-\\(?:a\\|b\\)\\{2,3\\}\\(x\\)\\1");
+        assert_eq!(out.group_names, [Some("y".to_string()), None]);
+        // ( ) | { } are plain characters in Emacs; . * + ? [ ^ $ \ are escaped.
+        assert_eq!(t("\\(a\\|\\{\\.", "pcre2", "emacs"), "(a|{\\.");
+        // Text anchors are \` and \'; ^ and $ in mid-pattern get a shy group.
+        assert_eq!(t("\\Aa\\z", "pcre2", "emacs"), "\\`a\\'");
+        assert_eq!(tr("a|^b$", "pcre2", "emacs", "m").pattern, "a\\|\\(?:^\\)b$");
+        // . keeps its meaning: Emacs's . excludes only \n, and [^z-a] is any character.
+        assert_eq!(t("a.b", "javascript", "emacs"), "a[^\n\r\u{2028}\u{2029}]b");
+        assert_eq!(tr("a.b", "pcre2", "emacs", "s").pattern, "a[^z-a]b");
+        for p in ["(?=a)", "(?i)a", "a{2}?", "a++", "\\p{L}"] {
+            assert!(translate(p, "pcre2", "emacs", "").is_err(), "{p}");
+        }
+    }
+
+    #[test]
+    fn emacs_source_reads_emacs_syntax() {
+        assert_eq!(t("\\(a\\|b\\)+(x)", "emacs", "pcre2"), "(a|b)+\\(x\\)");
+        // \` is the start of the text, which Python's ^ already is without m.
+        assert_eq!(t("\\`a\\'", "emacs", "python"), "^a\\Z");
+        // ^ is always line-based in Emacs, and also matches after a final newline.
+        assert_eq!(t("^b", "emacs", "pcre2"), "(?:(?<![\\s\\S])|(?<=[\\n]))b");
+        assert_eq!(t("^b", "emacs", "python"), "(?m:^)b");
+        // Emacs's \w has no underscore.
+        assert_eq!(t("\\w+", "emacs", "pcre2"), "[^\\W_]+");
+        assert_eq!(t("\\<a", "emacs", "pcre2"), "\\b(?=\\w)a");
+        for p in ["\\s_", "\\=a", "\\_<a", "\\(?2:a\\)"] {
+            assert!(translate(p, "emacs", "pcre2", "").is_err(), "{p}");
+        }
     }
 
     #[test]

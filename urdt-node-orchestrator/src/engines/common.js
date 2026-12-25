@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-export const FLAVORS = Object.freeze(['javascript', 'pcre2', 'perl', 'python', '.NET', 'java', 'ruby', 'go', 'rust', 'posix', 'cpp', 'icu']);
+export const FLAVORS = Object.freeze(['javascript', 'pcre2', 'perl', 'python', '.NET', 'java', 'ruby', 'go', 'rust', 'posix', 'cpp', 'icu', 'emacs']);
 
 // Canonical flags are i (ignore case), m (multiline), s (dot matches newline), x (extended).
 // JavaScript has no extended mode, so x is rejected for it rather than silently ignored.
@@ -25,6 +25,9 @@ export const FLAG_SUPPORT = Object.freeze({
   cpp: new Set(['i', 'm']),
   // ICU (uregex): UREGEX_CASE_INSENSITIVE, MULTILINE, DOTALL and COMMENTS.
   icu: new Set(['i', 'm', 's', 'x']),
+  // Emacs: only case folding. Its ^ and $ always match at line breaks, its .
+  // never matches a newline, and it has no extended mode.
+  emacs: new Set(['i']),
 });
 
 export const MAX_MATCHES = 10_000;

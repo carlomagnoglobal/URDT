@@ -13,6 +13,7 @@ const PYTHON = process.env.URDT_PYTHON ?? 'python3';
 const PERL = process.env.URDT_PERL ?? 'perl';
 const JAVA = process.env.URDT_JAVA ?? 'java';
 const RUBY = process.env.URDT_RUBY ?? 'ruby';
+const EMACS = process.env.URDT_EMACS ?? 'emacs';
 const JAVA_CLASSES = path.join(ENGINE_DIR, 'java', 'out');
 // PCRE2, Go and POSIX are WebAssembly, run by Node itself (engines/run-wasi.mjs).
 // --no-warnings: node:wasi announces itself as experimental on stderr.
@@ -59,6 +60,7 @@ const ENGINES = {
   '.NET': (req) => runHelper({ flavor: '.NET', command: 'dotnet', args: [DOTNET_DLL], ...req }),
   cpp: (req) => runHelper({ flavor: 'cpp', command: CPP_BIN, args: [], ...req }),
   icu: (req) => runHelper({ flavor: 'icu', command: ICU_BIN, args: [], ...req }),
+  emacs: (req) => runHelper({ flavor: 'emacs', command: EMACS, args: ['-Q', '--batch', '-l', path.join(ENGINE_DIR, 'emacs', 'urdt_match.el')], ...req }),
 };
 
 /** Run `pattern`, written in `flavor`'s own syntax, against `target`. */

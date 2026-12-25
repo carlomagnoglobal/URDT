@@ -76,6 +76,9 @@ pub enum Token {
     Recursion(String),
     InlineFlags(String),
     Comment(String),
+    /// Syntax only one flavor has, kept as written, e.g. Emacs's `\s_` (symbol
+    /// syntax) or `\=` (point). It cannot be translated.
+    FlavorSpecific(String),
     Alternation(Vec<Node>),
     Concat(Vec<Node>),
 }
@@ -93,6 +96,8 @@ pub struct Parsed {
     /// Every feature the pattern uses, in order, with its UTF-16 span.
     pub features: Vec<(Feature, [usize; 2])>,
     pub groups: u32,
+    /// Emacs's `\(?N:…\)` sets group numbers by hand.
+    pub explicit_numbering: bool,
 }
 
 /// Parse `pattern`. `extended` starts the parser in `x` mode, where
@@ -103,12 +108,18 @@ pub fn parse(pattern: &str, extended: bool) -> Result<Parsed, ParseError> {
 }
 
 /// Parse `pattern` as `flavor` writes it. Every flavor shares one syntax except
-/// POSIX ERE, where a backslash inside brackets is literal and `(` always captures.
+/// POSIX ERE, where a backslash inside brackets is literal and `(` always
+/// captures, and Emacs, where groups, alternation and intervals are written
+/// `\( \)`, `\|` and `\{ \}`, and `( ) | { }` are literal.
 pub fn parse_for(pattern: &str, flavor: &str, extended: bool) -> Result<Parsed, ParseError> {
-    if flavor == "posix" {
-        parse_with(pattern, false, true)
-    } else {
-        parse_with(pattern, extended, false)
+    match flavor {
+        "posix" => parse_with(pattern, false, true),
+        "emacs" => {
+            let mut p = Parser::new(pattern, false);
+            p.emacs = true;
+            p.finish()
+        }
+        _ => parse_with(pattern, extended, false),
     }
 }
 
@@ -131,12 +142,7 @@ pub fn escape_class_char(c: char) -> String {
 fn parse_with(pattern: &str, extended: bool, posix: bool) -> Result<Parsed, ParseError> {
     let mut p = Parser::new(pattern, extended);
     p.posix = posix;
-    let ast = p.parse_alternation()?;
-    if p.pos < p.chars.len() {
-        // Only an unmatched ')' stops the top-level alternation early.
-        return p.error("unmatched closing parenthesis", p.pos);
-    }
-    Ok(Parsed { ast, features: p.features, groups: p.groups })
+    p.finish()
 }
 
 type Result<T, E = ParseError> = std::result::Result<T, E>;
@@ -151,6 +157,9 @@ struct Parser {
     extended: bool,
     /// POSIX ERE dialect (see `parse_for`).
     posix: bool,
+    /// Emacs dialect (see `parse_for`).
+    emacs: bool,
+    explicit_numbering: bool,
     features: Vec<(Feature, [usize; 2])>,
 }
 
@@ -164,10 +173,36 @@ impl Parser {
             offset += c.len_utf16();
         }
         utf16.push(offset);
-        Self { chars, utf16, pos: 0, depth: 0, groups: 0, extended, posix: false, features: Vec::new() }
+        Self { chars, utf16, pos: 0, depth: 0, groups: 0, extended, posix: false, emacs: false, explicit_numbering: false, features: Vec::new() }
+    }
+
+    fn finish(mut self) -> Result<Parsed> {
+        let ast = self.parse_alternation()?;
+        if self.pos < self.chars.len() {
+            // Only an unmatched ')' stops the top-level alternation early.
+            return self.error("unmatched closing parenthesis", self.pos);
+        }
+        Ok(Parsed { ast, features: self.features, groups: self.groups, explicit_numbering: self.explicit_numbering })
     }
 
     // ---- small helpers -------------------------------------------------
+
+    /// At the structural `|` or `)`: written `\|` and `\)` in Emacs.
+    fn at_structural(&self, c: char) -> bool {
+        if self.emacs {
+            self.peek() == Some('\\') && self.peek_at(1) == Some(c)
+        } else {
+            self.peek() == Some(c)
+        }
+    }
+
+    fn eat_structural(&mut self, c: char) -> bool {
+        if !self.at_structural(c) {
+            return false;
+        }
+        self.pos += if self.emacs { 2 } else { 1 };
+        true
+    }
 
     fn peek(&self) -> Option<char> {
         self.chars.get(self.pos).copied()
@@ -238,7 +273,7 @@ impl Parser {
     fn parse_alternation(&mut self) -> Result<Node> {
         let start = self.pos;
         let mut branches = vec![self.parse_concat()?];
-        while self.eat('|') {
+        while self.eat_structural('|') {
             branches.push(self.parse_concat()?);
         }
         if branches.len() == 1 {
@@ -251,13 +286,28 @@ impl Parser {
 
     fn parse_concat(&mut self) -> Result<Node> {
         let start = self.pos;
-        let mut items = Vec::new();
+        let mut items: Vec<Node> = Vec::new();
         loop {
             self.skip_trivia();
-            match self.peek() {
-                None | Some('|') | Some(')') => break,
-                Some(_) => items.push(self.parse_quantified()?),
+            if self.peek().is_none() || self.at_structural('|') || self.at_structural(')') {
+                break;
             }
+            if self.emacs {
+                // Emacs: * + ? are literal at the start of a branch or right after ^.
+                let after_caret = items.len() == 1 && matches!(&items[0].token, Token::Assertion(a) if a == "^");
+                if items.is_empty() || after_caret {
+                    if let Some(c @ ('*' | '+' | '?')) = self.peek() {
+                        let start = self.pos;
+                        self.pos += 1;
+                        items.push(self.node(Token::Literal(c), start));
+                        continue;
+                    }
+                }
+                let at_start = items.is_empty();
+                items.push(self.emacs_quantified(at_start)?);
+                continue;
+            }
+            items.push(self.parse_quantified()?);
         }
         match items.len() {
             0 => Ok(self.node(Token::Empty, start)),
@@ -396,7 +446,7 @@ impl Parser {
 
     fn close_group(&mut self, start: usize) -> Result<Box<Node>> {
         let inner = self.parse_alternation()?;
-        if !self.eat(')') {
+        if !self.eat_structural(')') {
             return self.error("missing closing parenthesis for group", start);
         }
         Ok(Box::new(inner))
@@ -875,6 +925,187 @@ impl Parser {
         }
     }
 
+    // ---- Emacs dialect ----------------------------------------------------
+
+    /// An Emacs atom and its quantifiers: * + ? (each lazy with a trailing ?),
+    /// and \{n,m\}, which a following quantifier repeats again.
+    fn emacs_quantified(&mut self, at_start: bool) -> Result<Node> {
+        let start = self.pos;
+        let mut node = self.emacs_atom(at_start)?;
+        // A * + ? right after ^ is a literal character, not a quantifier.
+        if matches!(&node.token, Token::Assertion(a) if a == "^") {
+            return Ok(node);
+        }
+        loop {
+            let bounds = match self.peek() {
+                Some('*') => Some((0, None, 1)),
+                Some('+') => Some((1, None, 1)),
+                Some('?') => Some((0, Some(1), 1)),
+                Some('\\') if self.peek_at(1) == Some('{') => Some(self.emacs_interval()?),
+                _ => None,
+            };
+            let Some((min, max, len)) = bounds else { break };
+            let interval = len > 1;
+            self.pos += len;
+            let greedy = interval || !self.eat('?');
+            node = self.node(Token::Quantifier { min, max, greedy, possessive: false, inner: Box::new(node) }, start);
+        }
+        Ok(node)
+    }
+
+    /// Reads \{n\}, \{n,\}, \{,m\} or \{n,m\} at `pos` without consuming it.
+    fn emacs_interval(&self) -> Result<(u32, Option<u32>, usize)> {
+        let at = self.pos;
+        let mut i = at + 2;
+        let number = |i: &mut usize| -> Option<u32> {
+            let begin = *i;
+            while self.chars.get(*i).is_some_and(|c| c.is_ascii_digit()) {
+                *i += 1;
+            }
+            self.text(begin, *i).parse().ok()
+        };
+        let min = number(&mut i);
+        let (min, max) = if self.chars.get(i) == Some(&',') {
+            i += 1;
+            (min.unwrap_or(0), number(&mut i))
+        } else {
+            match min {
+                Some(n) => (n, Some(n)),
+                None => return self.error("invalid content of \\{\\}", at),
+            }
+        };
+        if self.chars.get(i) != Some(&'\\') || self.chars.get(i + 1) != Some(&'}') {
+            return self.error("unmatched \\{", at);
+        }
+        if max.is_some_and(|m| m < min) {
+            return self.error("invalid content of \\{\\}", at);
+        }
+        Ok((min, max, i + 2 - at))
+    }
+
+    fn emacs_atom(&mut self, at_start: bool) -> Result<Node> {
+        let start = self.pos;
+        let Some(c) = self.peek() else {
+            return self.error("unexpected end of pattern", start);
+        };
+        // $ is special only where a branch ends: at the end, or before \) or \|.
+        let next = self.pos + 1;
+        let dollar_ends = next == self.chars.len()
+            || (self.chars.get(next) == Some(&'\\') && matches!(self.chars.get(next + 1), Some(')' | '|')));
+        match c {
+            '[' => self.parse_posix_bracket(),
+            '.' => {
+                self.pos += 1;
+                Ok(self.node(Token::Dot, start))
+            }
+            // ^ is special only where a branch starts.
+            '^' if at_start => {
+                self.pos += 1;
+                Ok(self.node(Token::Assertion("^".to_string()), start))
+            }
+            '$' if dollar_ends => {
+                self.pos += 1;
+                Ok(self.node(Token::Assertion("$".to_string()), start))
+            }
+            '\\' => {
+                let Some(k) = self.peek_at(1) else {
+                    return self.error("trailing backslash", start);
+                };
+                if k == '(' {
+                    return self.emacs_group();
+                }
+                self.pos += 2;
+                self.emacs_escape(k, start)
+            }
+            _ => {
+                self.pos += 1;
+                Ok(self.node(Token::Literal(c), start))
+            }
+        }
+    }
+
+    /// \( … \), \(?: … \) (shy) and \(?N: … \) (explicitly numbered).
+    fn emacs_group(&mut self) -> Result<Node> {
+        let start = self.pos;
+        self.pos += 2; // \(
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return self.error(format!("groups are nested deeper than {MAX_DEPTH}"), start);
+        }
+        let result = self.emacs_group_body(start);
+        self.depth -= 1;
+        result
+    }
+
+    fn emacs_group_body(&mut self, start: usize) -> Result<Node> {
+        if self.peek() != Some('?') {
+            return self.capture(start, None, None);
+        }
+        let digits_start = self.pos + 1;
+        let mut i = digits_start;
+        while self.chars.get(i).is_some_and(|c| c.is_ascii_digit()) {
+            i += 1;
+        }
+        if self.chars.get(i) != Some(&':') {
+            return self.error("invalid \\(? group", start);
+        }
+        self.pos = i + 1;
+        if i == digits_start {
+            let inner = self.close_group(start)?;
+            return Ok(self.node(Token::Group { flags: None, inner }, start));
+        }
+        let index: u32 = self.text(digits_start, i).parse().unwrap_or(0);
+        self.explicit_numbering = true;
+        self.groups = self.groups.max(index);
+        let inner = self.close_group(start)?;
+        Ok(self.node(Token::CaptureGroup { index, name: None, inner }, start))
+    }
+
+    fn emacs_escape(&mut self, k: char, start: usize) -> Result<Node> {
+        let specific = |p: &mut Self, len: usize| {
+            p.pos += len;
+            let text = p.text(start, p.pos);
+            Ok(p.node(Token::FlavorSpecific(text), start))
+        };
+        match k {
+            'w' | 'W' => Ok(self.node(Token::Class(vec![format!("\\{k}")]), start)),
+            's' | 'S' => match self.peek() {
+                // Whitespace syntax is written \s- or "\s " (and \sw is word syntax).
+                Some('-' | ' ') => {
+                    self.pos += 1;
+                    Ok(self.node(Token::Class(vec![format!("\\{k}")]), start))
+                }
+                Some('w') => {
+                    self.pos += 1;
+                    Ok(self.node(Token::Class(vec![format!("\\{}", if k == 's' { 'w' } else { 'W' })]), start))
+                }
+                Some(_) => specific(self, 1),
+                None => self.error("premature end of regular expression", start),
+            },
+            'c' | 'C' => match self.peek() {
+                Some(_) => specific(self, 1),
+                None => self.error("premature end of regular expression", start),
+            },
+            '`' => {
+                self.feature(Feature::StartOfText, start);
+                Ok(self.node(Token::Assertion("\\A".to_string()), start))
+            }
+            '\'' => {
+                self.feature(Feature::EndOfText, start);
+                Ok(self.node(Token::Assertion("\\z".to_string()), start))
+            }
+            '=' => specific(self, 0),
+            'b' | 'B' | '<' | '>' => Ok(self.node(Token::Assertion(format!("\\{k}")), start)),
+            '_' if matches!(self.peek(), Some('<' | '>')) => specific(self, 1),
+            '1'..='9' => {
+                self.feature(Feature::Backreference, start);
+                Ok(self.node(Token::Backreference { index: k.to_digit(10), name: None }, start))
+            }
+            '{' => self.error("nothing to repeat before \\{", start),
+            _ => Ok(self.node(Token::Literal(k), start)),
+        }
+    }
+
     /// `\g1`, `\g{1}`, `\g{-1}`, `\g{name}` are backreferences;
     /// `\g<name>` and `\g'name'` are subroutine calls.
     fn g_reference(&mut self, start: usize) -> Result<Node> {
@@ -1220,6 +1451,47 @@ mod tests {
         assert!(parse_for("a(?=b)", "posix", false).is_err());
     }
 
+    fn emacs(p: &str) -> serde_json::Value {
+        to_value(parse_for(p, "emacs", false).unwrap_or_else(|e| panic!("{p}: {e:?}")).ast).unwrap()
+    }
+
+    #[test]
+    fn emacs_groups_alternation_and_intervals_are_backslashed() {
+        let ast = emacs(r"\(a\|b\)\{2,3\}(x|y){z}");
+        assert_eq!(ast["value"][0]["type"], "Quantifier");
+        assert_eq!(ast["value"][0]["value"]["min"], 2);
+        assert_eq!(ast["value"][0]["value"]["inner"]["type"], "CaptureGroup");
+        assert_eq!(ast["value"][1], json!({ "type": "Literal", "value": "(", "span": [15, 16] }));
+        assert_eq!(emacs(r"\(?:a\)")["type"], "Group");
+        assert!(parse_for(r"\(?2:a\)", "emacs", false).unwrap().explicit_numbering);
+    }
+
+    #[test]
+    fn emacs_anchors_and_stars_depend_on_context() {
+        assert_eq!(emacs("^a")["value"][0]["type"], "Assertion");
+        assert_eq!(emacs("a^b")["value"][1]["type"], "Literal");
+        assert_eq!(emacs("*a")["value"][0]["type"], "Literal");
+        assert_eq!(emacs("^*")["value"][1]["type"], "Literal");
+        assert_eq!(emacs("a$")["value"][1]["type"], "Assertion");
+        assert_eq!(emacs("a$b")["value"][1]["type"], "Literal");
+        assert_eq!(emacs(r"\(a$\)")["value"]["inner"]["value"][1]["type"], "Assertion");
+        // Lazy only after * + ?; after \{n\} a ? is another quantifier.
+        assert_eq!(emacs("a+?")["value"]["greedy"], false);
+        assert_eq!(emacs(r"a\{2\}?")["value"]["min"], 0);
+    }
+
+    #[test]
+    fn emacs_escapes() {
+        assert_eq!(emacs(r"\n")["value"], "n");
+        assert_eq!(emacs(r"\`a\'")["value"][0]["value"], "\\A");
+        assert_eq!(emacs(r"\s-")["value"], json!(["\\s"]));
+        assert_eq!(emacs(r"\s_")["type"], "FlavorSpecific");
+        assert_eq!(emacs(r"\_<")["type"], "FlavorSpecific");
+        assert_eq!(emacs(r"[a\]")["value"], json!(["a", "\\\\"]));
+        // \10 is \1 followed by 0.
+        assert_eq!(emacs(r"\(a\)\10")["value"][2]["value"], "0");
+    }
+
     #[test]
     fn never_panics_on_hostile_input() {
         let samples = [
@@ -1232,6 +1504,7 @@ mod tests {
             let _ = parse(sample, false);
             let _ = parse(sample, true);
             let _ = parse_for(sample, "posix", false);
+            let _ = parse_for(sample, "emacs", false);
         }
     }
 }
