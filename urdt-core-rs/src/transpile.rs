@@ -848,6 +848,18 @@ impl Emitter<'_> {
             "\\b" | "\\B" if self.target_is_posix() => {
                 return Err(format!("posix ERE has no word boundary {text}"));
             }
+            "\\b" | "\\B" if self.src.unicode_word && !self.tgt.unicode_word => {
+                // Java can switch its boundary to Unicode for just this spot.
+                if self.to == "java" {
+                    self.rewrite(format!("{text} written as (?U:{text}): java's own boundary is ASCII"));
+                    return Ok(format!("(?U:{text})"));
+                }
+                self.warn(format!(
+                    "{text} follows ASCII word characters in {}, Unicode ones in {}: results differ next to letters such as é",
+                    self.to, self.from
+                ));
+                return Ok(text.to_string());
+            }
             other => return Ok(other.to_string()), // \b, \B
         };
         let emitted = self.anchor(&anchor)?;
@@ -1958,6 +1970,14 @@ mod tests {
         assert!(translate(r"[\x{1F300}-\x{1FAFF}]", "pcre2", "javascript", "").is_err());
         assert!(translate("[🚀]", "pcre2", ".NET", "").is_err());
         assert!(translate("[🚀]", "pcre2", "java", "").is_ok());
+    }
+
+    #[test]
+    fn word_boundaries_keep_unicode_meaning() {
+        assert_eq!(t("\\bx\\B", "pcre2", "java"), "(?U:\\b)x(?U:\\B)");
+        assert_eq!(t("\\bx", "java", "pcre2"), "\\bx");
+        assert_eq!(t("\\bx", "pcre2", "go"), "\\bx");
+        assert!(!tr("\\bx", "pcre2", "go", "").warnings.is_empty());
     }
 
     #[test]

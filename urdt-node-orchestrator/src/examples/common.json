@@ -1,0 +1,214 @@
+{
+ "category": "common",
+ "title": "Everyday basics",
+ "examples": [
+  {
+   "id": "common-digits",
+   "title": "Digits only",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d+$",
+   "flags": "m",
+   "text": "123\n00\n12a\n-1",
+   "matches": [
+    "123",
+    "00"
+   ],
+   "note": "Some engines also accept non-ASCII digits."
+  },
+  {
+   "id": "common-letters",
+   "title": "Letters only",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[A-Za-z]+$",
+   "flags": "m",
+   "text": "Hello\nabc1\ntwo words",
+   "matches": [
+    "Hello"
+   ],
+   "note": "ASCII letters only; accented letters fail."
+  },
+  {
+   "id": "common-alnum",
+   "title": "Letters and digits",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[A-Za-z0-9]+$",
+   "flags": "m",
+   "text": "abc123\nA_b\nx y",
+   "matches": [
+    "abc123"
+   ],
+   "note": "ASCII only."
+  },
+  {
+   "id": "common-not-blank",
+   "title": "Line that is not blank",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^.*\\S.*$",
+   "flags": "m",
+   "text": "a\n   \n b ",
+   "matches": [
+    "a",
+    " b "
+   ],
+   "note": "Keeps the surrounding spaces."
+  },
+  {
+   "id": "common-length",
+   "title": "Length between 3 and 8",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^.{3,8}$",
+   "flags": "m",
+   "text": "ab\nabc\nabcdefgh\nabcdefghi",
+   "matches": [
+    "abc",
+    "abcdefgh"
+   ],
+   "note": "Counting of emoji depends on the engine."
+  },
+  {
+   "id": "common-whole-word",
+   "title": "A whole word",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\bcat\\b",
+   "flags": "i",
+   "text": "Cat, concat, cats, cat.",
+   "matches": [
+    "Cat",
+    "cat"
+   ],
+   "note": "Hyphenated words count as two words."
+  },
+  {
+   "id": "common-starts-with",
+   "title": "Lines starting with a word",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^ERROR\\b.*$",
+   "flags": "m",
+   "text": "ERROR disk\nwarn ERROR\nERRORS x",
+   "matches": [
+    "ERROR disk"
+   ],
+   "note": "Case sensitive."
+  },
+  {
+   "id": "common-ends-with",
+   "title": "Lines ending with a suffix",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^.*\\.js$",
+   "flags": "m",
+   "text": "a.js\nb.json\nc.js ",
+   "matches": [
+    "a.js"
+   ],
+   "note": "Trailing spaces make a line fail."
+  },
+  {
+   "id": "common-contains-both",
+   "title": "Contains two words in any order",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?=.*\\bred\\b)(?=.*\\bblue\\b).*$",
+   "flags": "m",
+   "text": "red and blue\nblue, red\nred only",
+   "matches": [
+    "red and blue",
+    "blue, red"
+   ],
+   "note": "Uses lookaheads, so Go and Rust cannot run it."
+  },
+  {
+   "id": "common-excludes",
+   "title": "Lines without a word",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^(?!.*debug).+$",
+   "flags": "im",
+   "text": "info a\nDEBUG b\nwarn c",
+   "matches": [
+    "info a",
+    "warn c"
+   ],
+   "note": "Also drops words that merely contain it."
+  },
+  {
+   "id": "common-between-quotes",
+   "title": "Text in double quotes",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\"(?<inside>[^\"]*)\"",
+   "flags": "",
+   "text": "say \"hi\" and \"\"",
+   "matches": [
+    "\"hi\"",
+    "\"\""
+   ],
+   "note": "No escaped quotes."
+  },
+  {
+   "id": "common-between-parens",
+   "title": "Text in parentheses",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\((?<inside>[^()]*)\\)",
+   "flags": "",
+   "text": "f(a) g((b))",
+   "matches": [
+    "(a)",
+    "(b)"
+   ],
+   "note": "Innermost pairs only."
+  },
+  {
+   "id": "common-repeated-char",
+   "title": "Character repeated three or more times",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(.)\\1{2,}",
+   "flags": "",
+   "text": "soooo good!!! ok",
+   "matches": [
+    "oooo",
+    "!!!"
+   ],
+   "note": "Backreference: not for Go or Rust."
+  },
+  {
+   "id": "common-comma-list",
+   "title": "Split a list on commas or semicolons",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "\\s*[,;]\\s*",
+   "flags": "",
+   "text": "a, b;c ,d",
+   "matches": [
+    ", ",
+    ";",
+    " ,"
+   ],
+   "note": "The matches are the separators."
+  },
+  {
+   "id": "common-yes-no",
+   "title": "Yes or no answers",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?:y|yes|n|no|true|false)$",
+   "flags": "im",
+   "text": "Yes\nn\nmaybe\nTRUE",
+   "matches": [
+    "Yes",
+    "n",
+    "TRUE"
+   ],
+   "note": "English only."
+  }
+ ]
+}

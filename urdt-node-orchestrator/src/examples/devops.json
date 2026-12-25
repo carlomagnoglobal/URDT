@@ -1,0 +1,212 @@
+{
+ "category": "devops",
+ "title": "DevOps and configuration",
+ "examples": [
+  {
+   "id": "ops-env-ref",
+   "title": "Variables with a default",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\$\\{(?<name>[A-Z_][A-Z0-9_]*)(?::?-(?<fallback>[^}]*))?\\}",
+   "flags": "",
+   "text": "${HOST} ${PORT:-80} $x",
+   "matches": [
+    "${HOST}",
+    "${PORT:-80}"
+   ],
+   "note": "No nested defaults."
+  },
+  {
+   "id": "ops-k8s-name",
+   "title": "Kubernetes resource name",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$",
+   "flags": "m",
+   "text": "web-1\nWeb\n-a\nmy-svc",
+   "matches": [
+    "web-1",
+    "my-svc"
+   ],
+   "note": "The label rule, at most 63 characters."
+  },
+  {
+   "id": "ops-cpu-memory",
+   "title": "Kubernetes resource amounts",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b\\d+(?:\\.\\d+)?(?:m\\b|Ki\\b|Mi\\b|Gi\\b)",
+   "flags": "",
+   "text": "cpu: 250m memory: 1.5Gi 512Mi 3 min",
+   "matches": [
+    "250m",
+    "1.5Gi",
+    "512Mi"
+   ],
+   "note": "A few units only."
+  },
+  {
+   "id": "ops-docker-from",
+   "title": "Base images in a Dockerfile",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^FROM\\s+(?<image>\\S+)(?:\\s+AS\\s+(?<stage>\\S+))?",
+   "flags": "im",
+   "text": "FROM node:22 AS build\nRUN x\nFROM ubuntu:24.04",
+   "matches": [
+    "FROM node:22 AS build",
+    "FROM ubuntu:24.04"
+   ],
+   "note": "Ignores --platform."
+  },
+  {
+   "id": "ops-port-mapping",
+   "title": "Compose port mappings",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?:(?<ip>\\d{1,3}(?:\\.\\d{1,3}){3}):)?(?<host>\\d{2,5}):(?<container>\\d{2,5})\\b",
+   "flags": "",
+   "text": "- \"127.0.0.1:4870:4870\"\n- 80:8080",
+   "matches": [
+    "127.0.0.1:4870:4870",
+    "80:8080"
+   ],
+   "note": "No ranges or protocols."
+  },
+  {
+   "id": "ops-latest-tag",
+   "title": "Images pinned to latest",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\bimage:\\s*\\S+:latest\\b",
+   "flags": "",
+   "text": "image: a/b:latest\nimage: c:1.2",
+   "matches": [
+    "image: a/b:latest"
+   ],
+   "note": "An untagged image also means latest."
+  },
+  {
+   "id": "ops-semver-tag",
+   "title": "Release tags",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^v\\d+\\.\\d+\\.\\d+$",
+   "flags": "m",
+   "text": "v1.0.0\n1.0.0\nv2.1",
+   "matches": [
+    "v1.0.0"
+   ],
+   "note": "No pre-release suffix."
+  },
+  {
+   "id": "ops-conventional-commit",
+   "title": "Conventional commit subject",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<type>feat|fix|docs|chore|refactor|test|ci)(?:\\((?<scope>[^)]+)\\))?(?<breaking>!)?: (?<subject>.+)$",
+   "flags": "m",
+   "text": "feat(ui): add button\nfix!: crash\nupdate stuff",
+   "matches": [
+    "feat(ui): add button",
+    "fix!: crash"
+   ],
+   "note": "Seven types only."
+  },
+  {
+   "id": "ops-branch-ticket",
+   "title": "Ticket key in a branch name",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?<![A-Z])(?<ticket>[A-Z]{2,10}-\\d+)",
+   "flags": "",
+   "text": "feature/URDT-42-width",
+   "matches": [
+    "URDT-42"
+   ],
+   "note": "Jira-style keys."
+  },
+  {
+   "id": "ops-yaml-comment",
+   "title": "Comment lines",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^\\s*#.*$",
+   "flags": "m",
+   "text": "# a\nkey: v # b\n  # c",
+   "matches": [
+    "# a",
+    "  # c"
+   ],
+   "note": "Trailing comments are not matched."
+  },
+  {
+   "id": "ops-nginx-location",
+   "title": "nginx location blocks",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "location\\s+(?:(?<modifier>=|~\\*?|\\^~)\\s+)?(?<path>\\S+)\\s*\\{",
+   "flags": "",
+   "text": "location = /health { } location /api {",
+   "matches": [
+    "location = /health {",
+    "location /api {"
+   ],
+   "note": "No named locations."
+  },
+  {
+   "id": "ops-gha-uses",
+   "title": "Actions used by a workflow",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "uses:\\s*(?<action>[\\w./-]+)@(?<ref>[\\w.-]+)",
+   "flags": "",
+   "text": "- uses: actions/checkout@v4",
+   "matches": [
+    "uses: actions/checkout@v4"
+   ],
+   "note": "Local actions have no ref."
+  },
+  {
+   "id": "ops-terraform-resource",
+   "title": "Terraform resources",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^resource\\s+\"(?<type>\\w+)\"\\s+\"(?<name>[\\w-]+)\"",
+   "flags": "m",
+   "text": "resource \"aws_s3_bucket\" \"logs\" {",
+   "matches": [
+    "resource \"aws_s3_bucket\" \"logs\""
+   ],
+   "note": "One per line start."
+  },
+  {
+   "id": "ops-ssh-target",
+   "title": "SSH destination",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<user>[a-z_][a-z0-9_-]*)@(?<host>[\\w.-]+):(?<path>/\\S*)",
+   "flags": "",
+   "text": "scp a deploy@host.test:/srv/app",
+   "matches": [
+    "deploy@host.test:/srv/app"
+   ],
+   "note": "Absolute paths only."
+  },
+  {
+   "id": "ops-health-status",
+   "title": "Container status words",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:healthy|unhealthy|starting|exited)\\b",
+   "flags": "i",
+   "text": "Up 2m (healthy); Exited (1); unhealthy",
+   "matches": [
+    "healthy",
+    "Exited",
+    "unhealthy"
+   ],
+   "note": "Docker wording."
+  }
+ ]
+}

@@ -1,0 +1,216 @@
+{
+ "category": "social",
+ "title": "Social media and chat",
+ "examples": [
+  {
+   "id": "social-hashtag",
+   "title": "Hashtags",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<![\\w&])#[\\p{L}\\p{N}_]+",
+   "flags": "",
+   "text": "love #regex and #café! a#b &#39;",
+   "matches": [
+    "#regex",
+    "#café"
+   ],
+   "note": "Platforms differ on what counts."
+  },
+  {
+   "id": "social-mention",
+   "title": "Mentions",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<![\\w.])@[A-Za-z0-9_]{1,30}\\b",
+   "flags": "",
+   "text": "hi @ana and @bo_2, mail a@b.com",
+   "matches": [
+    "@ana",
+    "@bo_2"
+   ],
+   "note": "ASCII handles only."
+  },
+  {
+   "id": "social-cashtag",
+   "title": "Stock tickers",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<![\\w$])\\$[A-Z]{1,5}\\b",
+   "flags": "",
+   "text": "$ACME up, $5 down",
+   "matches": [
+    "$ACME"
+   ],
+   "note": "Capitals only; ACME is made up."
+  },
+  {
+   "id": "social-emoticon",
+   "title": "Text emoticons",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "[:;=]-?[()DPp]",
+   "flags": "",
+   "text": "hi :) ok ;-D =P a:b",
+   "matches": [
+    ":)",
+    ";-D",
+    "=P"
+   ],
+   "note": "May match inside code or times."
+  },
+  {
+   "id": "social-emoji-shortcode",
+   "title": "Emoji shortcodes",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": ":[a-z0-9_+-]+:",
+   "flags": "",
+   "text": "nice :tada: :+1: 10:30",
+   "matches": [
+    ":tada:",
+    ":+1:"
+   ],
+   "note": "Clock times with two colons can match."
+  },
+  {
+   "id": "social-slash-command",
+   "title": "Chat slash commands",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^/(?<command>[a-z][\\w-]*)(?:[ \\t]+(?<args>.*))?$",
+   "flags": "m",
+   "text": "/deploy prod now\n/help\nsee /etc",
+   "matches": [
+    "/deploy prod now",
+    "/help"
+   ],
+   "note": "Only at the start of a line."
+  },
+  {
+   "id": "social-reply-quote",
+   "title": "Quoted reply lines",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^>+ ?.*$",
+   "flags": "m",
+   "text": "> old\n>> older\nnew",
+   "matches": [
+    "> old",
+    ">> older"
+   ],
+   "note": "Email and forum style."
+  },
+  {
+   "id": "social-shouting",
+   "title": "Words in capitals",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[A-Z]{3,}\\b",
+   "flags": "",
+   "text": "this is VERY important, OK NOW",
+   "matches": [
+    "VERY",
+    "NOW"
+   ],
+   "note": "Acronyms count too."
+  },
+  {
+   "id": "social-elongated",
+   "title": "Stretched words",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b\\w*(\\w)\\1{2,}\\w*\\b",
+   "flags": "",
+   "text": "sooo coool and good",
+   "matches": [
+    "sooo",
+    "coool"
+   ],
+   "note": "Backreference: not for Go or Rust."
+  },
+  {
+   "id": "social-bare-domain",
+   "title": "Domains written without a scheme",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<![@/\\w.-])(?:[a-z0-9-]+\\.)+(?:com|org|net|io|dev)\\b",
+   "flags": "i",
+   "text": "see example.com, not a@b.com or http://x.org",
+   "matches": [
+    "example.com"
+   ],
+   "note": "A short list of endings."
+  },
+  {
+   "id": "social-video-time",
+   "title": "Timestamps in comments",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<![\\d:])(?:\\d{1,2}:)?[0-5]?\\d:[0-5]\\d(?![\\d:])",
+   "flags": "",
+   "text": "at 1:05 and 01:02:03, not 7:99",
+   "matches": [
+    "1:05",
+    "01:02:03"
+   ],
+   "note": "Also matches clock times."
+  },
+  {
+   "id": "social-retweet",
+   "title": "Repost prefix",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^RT @(?<user>\\w+):\\s*",
+   "flags": "m",
+   "text": "RT @ana: news\nsee RT @bo:",
+   "matches": [
+    "RT @ana: "
+   ],
+   "note": "The old manual style."
+  },
+  {
+   "id": "social-vote",
+   "title": "Plus and minus votes",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<!\\S)[+-]1(?!\\S)",
+   "flags": "",
+   "text": "+1 to this, -1 from me, C+1",
+   "matches": [
+    "+1",
+    "-1"
+   ],
+   "note": "Followed by punctuation, it is missed."
+  },
+  {
+   "id": "social-word-count",
+   "title": "Words, with apostrophes",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b\\p{L}+(?:['’]\\p{L}+)*\\b",
+   "flags": "",
+   "text": "I can't go 2 the café",
+   "matches": [
+    "I",
+    "can't",
+    "go",
+    "the",
+    "café"
+   ],
+   "note": "Numbers are not words here."
+  },
+  {
+   "id": "social-over-limit",
+   "title": "Text past 20 characters",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<=^.{20}).+$",
+   "flags": "",
+   "text": "abcdefghijklmnopqrstuvwxyz",
+   "matches": [
+    "uvwxyz"
+   ],
+   "note": "The match is what would be cut."
+  }
+ ]
+}

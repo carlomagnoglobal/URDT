@@ -1,0 +1,207 @@
+{
+ "category": "markup",
+ "title": "HTML and Markdown",
+ "examples": [
+  {
+   "id": "markup-tags",
+   "title": "Any HTML tag",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "</?[A-Za-z][^<>]*>",
+   "flags": "",
+   "text": "<p class=\"a\">x</p> 1 < 2",
+   "matches": [
+    "<p class=\"a\">",
+    "</p>"
+   ],
+   "note": "Use an HTML parser for real documents."
+  },
+  {
+   "id": "markup-comments",
+   "title": "HTML comments",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "<!--[\\s\\S]*?-->",
+   "flags": "",
+   "text": "a<!-- one -->b<!--\ntwo\n-->",
+   "matches": [
+    "<!-- one -->",
+    "<!--\ntwo\n-->"
+   ],
+   "note": "No nested comments."
+  },
+  {
+   "id": "markup-href",
+   "title": "Link targets",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "<a\\b[^>]*?\\shref=\"(?<url>[^\"]*)\"",
+   "flags": "i",
+   "text": "<a class=\"x\" href=\"/a\">A</a>",
+   "matches": [
+    "<a class=\"x\" href=\"/a\""
+   ],
+   "note": "Double-quoted values only."
+  },
+  {
+   "id": "markup-heading",
+   "title": "HTML headings",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "<h(?<level>[1-6])[^>]*>(?<text>[\\s\\S]*?)</h\\k<level>>",
+   "flags": "i",
+   "text": "<h1>Top</h1><h2 id=\"s\">Sub</h2>",
+   "matches": [
+    "<h1>Top</h1>",
+    "<h2 id=\"s\">Sub</h2>"
+   ],
+   "note": "Named backreference."
+  },
+  {
+   "id": "markup-title",
+   "title": "Page title",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "<title>(?<title>[^<]*)</title>",
+   "flags": "i",
+   "text": "<head><TITLE>Home</TITLE></head>",
+   "matches": [
+    "<TITLE>Home</TITLE>"
+   ],
+   "note": "No attributes on the tag."
+  },
+  {
+   "id": "markup-meta",
+   "title": "Meta name and content",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "<meta\\s+name=\"(?<name>[^\"]+)\"\\s+content=\"(?<content>[^\"]*)\"",
+   "flags": "i",
+   "text": "<meta name=\"author\" content=\"Ana\">",
+   "matches": [
+    "<meta name=\"author\" content=\"Ana\""
+   ],
+   "note": "Attributes must be in this order."
+  },
+  {
+   "id": "markup-script",
+   "title": "Script blocks",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "<script\\b[^>]*>[\\s\\S]*?</script>",
+   "flags": "i",
+   "text": "<p/><script>a<b</script>",
+   "matches": [
+    "<script>a<b</script>"
+   ],
+   "note": "Not a way to sanitize HTML."
+  },
+  {
+   "id": "markup-empty-tag",
+   "title": "Empty elements",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "<(?<tag>\\w+)[^>]*>\\s*</\\k<tag>>",
+   "flags": "",
+   "text": "<p></p><b>x</b><i> </i>",
+   "matches": [
+    "<p></p>",
+    "<i> </i>"
+   ],
+   "note": "Named backreference."
+  },
+  {
+   "id": "markup-md-link",
+   "title": "Markdown links",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?<!!)\\[(?<text>[^\\]]*)\\]\\((?<url>[^)\\s]+)\\)",
+   "flags": "",
+   "text": "[a](x.html) and ![img](y.png)",
+   "matches": [
+    "[a](x.html)"
+   ],
+   "note": "No parentheses in the address."
+  },
+  {
+   "id": "markup-md-image",
+   "title": "Markdown images",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "!\\[(?<alt>[^\\]]*)\\]\\((?<url>[^)\\s]+)\\)",
+   "flags": "",
+   "text": "![logo](l.png) [a](b)",
+   "matches": [
+    "![logo](l.png)"
+   ],
+   "note": "No titles."
+  },
+  {
+   "id": "markup-md-code",
+   "title": "Inline code",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<!`)`[^`\\n]+`(?!`)",
+   "flags": "",
+   "text": "use `ls -l` or ```block```",
+   "matches": [
+    "`ls -l`"
+   ],
+   "note": "Single backticks only."
+  },
+  {
+   "id": "markup-md-fence",
+   "title": "Fenced code blocks",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^```(?<lang>\\w*)\\n(?<code>[\\s\\S]*?)\\n```$",
+   "flags": "m",
+   "text": "```js\nlet a\n```",
+   "matches": [
+    "```js\nlet a\n```"
+   ],
+   "note": "Backtick fences only."
+  },
+  {
+   "id": "markup-md-task",
+   "title": "Task list items",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^\\s*[-*] \\[(?<done>[ xX])\\] (?<task>.+)$",
+   "flags": "m",
+   "text": "- [x] ship\n- [ ] test\n- note",
+   "matches": [
+    "- [x] ship",
+    "- [ ] test"
+   ],
+   "note": "Bulleted lists only."
+  },
+  {
+   "id": "markup-md-quote",
+   "title": "Block quotes",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^>\\s?.*$",
+   "flags": "m",
+   "text": "> a\nb\n>c",
+   "matches": [
+    "> a",
+    ">c"
+   ],
+   "note": "One match per line."
+  },
+  {
+   "id": "markup-bbcode",
+   "title": "BBCode pairs",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\[(?<tag>b|i|u)\\](?<text>[\\s\\S]*?)\\[/\\k<tag>\\]",
+   "flags": "",
+   "text": "[b]bold[/b] [i]x[/b]",
+   "matches": [
+    "[b]bold[/b]"
+   ],
+   "note": "Three tags only."
+  }
+ ]
+}
