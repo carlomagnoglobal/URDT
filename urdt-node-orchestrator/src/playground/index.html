@@ -37,6 +37,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); }
 main { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
+:root[data-width="full"] main { max-width: none; }
 header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
 header h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
 header h1 span { color: var(--accent); }
@@ -45,6 +46,7 @@ button, select, input, textarea { font: inherit; color: inherit; }
 .ghost { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 6px; cursor: pointer; color: var(--muted); display: inline-flex; }
 .ghost svg { width: 18px; height: 18px; }
 .ghost:hover { color: var(--ink); border-color: var(--muted); }
+#width[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 
 .editor { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 14px; }
 .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
@@ -139,6 +141,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
   <header>
     <h1>URDT <span>Playground</span></h1>
     <p>Write a pattern once, in its own flavor's syntax. It is translated to every flavor and run on each real engine.</p>
+    <button class="ghost" id="width" type="button" title="Use the full screen width" aria-label="Full screen width" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg></button>
     <button class="ghost" id="theme" type="button" title="Switch light / dark" aria-label="Switch light / dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
   </header>
 
@@ -236,6 +239,21 @@ const el = (tag, props = {}, ...children) => {
 const state = { flavors: [], flagSupport: {}, flags: new Set(), source: 'pcre2', seq: 0, explanation: null };
 const ALL_FLAGS = ['i', 'm', 's', 'x'];
 const FLAG_TITLES = { i: 'ignore case', m: 'multiline: ^ and $ at line breaks', s: 'dot matches newline', x: 'extended: ignore whitespace and # comments' };
+
+// --- Page width: default column or the whole screen, remembered -------------
+function setWidth(full) {
+  if (full) document.documentElement.dataset.width = 'full';
+  else delete document.documentElement.dataset.width;
+  $('width').setAttribute('aria-pressed', String(full));
+  $('width').title = full ? 'Use the default page width' : 'Use the full screen width';
+}
+// Storage can be blocked; the button then works without remembering.
+try { setWidth(localStorage.getItem('urdt-width') === 'full'); } catch { setWidth(false); }
+$('width').addEventListener('click', () => {
+  const full = !document.documentElement.dataset.width;
+  setWidth(full);
+  try { localStorage.setItem('urdt-width', full ? 'full' : 'default'); } catch { /* not remembered */ }
+});
 
 // --- Theme -----------------------------------------------------------------
 $('theme').addEventListener('click', () => {
