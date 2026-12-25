@@ -33,6 +33,10 @@ npx urdt -p '(?<=a)b' -F all --validate               # where is it valid?
 npx urdt -p '(["'"'"'])(?:(?!\1).)*\1' -F perl --explain
 ```
 
+180 example patterns, by category and use, come with the package:
+`npx urdt examples`, then `npx urdt examples <id> -F all`. The playground lists
+them under **Examples**, and `listExamples()` and `getExample()` return them.
+
 TypeScript declarations are included. Full documentation:
 https://github.com/carlomagnoglobal/URDT#readme
 

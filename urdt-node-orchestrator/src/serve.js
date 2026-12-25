@@ -4,6 +4,7 @@
 //   GET  /             the page (src/playground/index.html)
 //   GET  /snippets.js  the code-snippet module the page imports (src/snippets.js)
 //   GET  /api/flavors  flavors and the flags each one supports
+//   GET  /api/examples the example library; ?category= &use= &search= filter it
 //   POST /api/request  a JSON request, or an array of them (see request.js)
 //
 // It listens on 127.0.0.1 by default, since it runs engines for whoever calls
@@ -15,6 +16,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { FLAVORS, FLAG_SUPPORT, MATCH_TIMEOUT_MS } from './engines/common.js';
 import { handleRequests } from './request.js';
+import { EXAMPLE_CATEGORIES, USES, listExamples } from './examples/index.js';
 
 const PAGE = new URL('./playground/index.html', import.meta.url);
 const SNIPPETS = new URL('./snippets.js', import.meta.url);
@@ -61,7 +63,7 @@ export function createPlaygroundHandler({ allowedHosts = LOCAL_HOSTS } = {}) {
       if (!allowedHosts.has(hostName(req.headers.host).toLowerCase())) {
         return send(res, 403, { error: 'unexpected Host header' });
       }
-      const { pathname } = new URL(req.url, 'http://localhost');
+      const { pathname, searchParams } = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
         const csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'";
         res.setHeader('content-security-policy', csp);
@@ -73,6 +75,10 @@ export function createPlaygroundHandler({ allowedHosts = LOCAL_HOSTS } = {}) {
       if (req.method === 'GET' && pathname === '/api/flavors') {
         const flags = Object.fromEntries(Object.entries(FLAG_SUPPORT).map(([flavor, set]) => [flavor, [...set]]));
         return send(res, 200, { flavors: FLAVORS, flags, timeoutMs: MATCH_TIMEOUT_MS });
+      }
+      if (req.method === 'GET' && pathname === '/api/examples') {
+        const examples = listExamples(Object.fromEntries(searchParams));
+        return send(res, 200, { categories: EXAMPLE_CATEGORIES, uses: USES, examples });
       }
       if (pathname === '/api/request') {
         if (req.method !== 'POST') return send(res, 405, { error: 'use POST' });

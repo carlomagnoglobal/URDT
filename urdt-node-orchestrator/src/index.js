@@ -8,3 +8,4 @@ export { doctor, renderDoctor } from './doctor.js';
 export { buildEngines } from './build-engines.js';
 export { startServer } from './serve.js';
 export { codeSnippet } from './snippets.js';
+export { EXAMPLE_CATEGORIES, USES, listExamples, getExample } from './examples/index.js';

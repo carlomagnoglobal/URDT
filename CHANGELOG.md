@@ -27,6 +27,9 @@ validate, translate and explain it on the real engines of thirteen flavors.
 - **Measured tables** of which syntax each flavor supports and what shared
   syntax means in each, re-checked against the engines on every test run.
 - **Explanations** in plain language, with notes where flavors differ.
+- **Example library:** 180 original patterns in 12 categories, by use
+  (validate, extract, find, split), in the playground, `urdt examples` and
+  `GET /api/examples`.
 - **Playground** (`urdt serve`): every flavor side by side in a browser,
   with "copy as code" snippets in each flavor's language (Emacs Lisp included).
 - **`urdt doctor`** and **`urdt build-engines`**, TypeScript declarations, and

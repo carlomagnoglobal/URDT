@@ -1,0 +1,212 @@
+{
+ "category": "identifiers",
+ "title": "Identifiers",
+ "examples": [
+  {
+   "id": "id-uuid",
+   "title": "UUID",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\b",
+   "flags": "i",
+   "text": "id 550e8400-e29b-41d4-a716-446655440000 or 1234",
+   "matches": [
+    "550e8400-e29b-41d4-a716-446655440000"
+   ],
+   "note": "Rejects the all-zero UUID."
+  },
+  {
+   "id": "id-semver",
+   "title": "Semantic version",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\bv?(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:-(?<pre>[0-9A-Za-z.-]+))?",
+   "flags": "",
+   "text": "v1.0.0, 2.3.4-rc.1 and 5.6",
+   "matches": [
+    "v1.0.0",
+    "2.3.4-rc.1"
+   ],
+   "note": "Ignores build metadata and allows leading zeros."
+  },
+  {
+   "id": "id-git-sha",
+   "title": "Git commit hash",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\\d)[0-9a-f]{7,40}\\b",
+   "flags": "",
+   "text": "fix in 5cb88a9, not 1234567 or deadbee",
+   "matches": [
+    "5cb88a9"
+   ],
+   "note": "Skips hashes made only of digits or only of letters."
+  },
+  {
+   "id": "id-slug",
+   "title": "URL slug",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+   "flags": "m",
+   "text": "hello-world\nabc\nBad-Slug\n-x\na--b",
+   "matches": [
+    "hello-world",
+    "abc"
+   ],
+   "note": "ASCII lower case only."
+  },
+  {
+   "id": "id-username",
+   "title": "User name",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[A-Za-z][A-Za-z0-9_]{2,19}$",
+   "flags": "m",
+   "text": "ana_92\nBo\n9lives\nvalid_Name",
+   "matches": [
+    "ana_92",
+    "valid_Name"
+   ],
+   "note": "Does not know about reserved names."
+  },
+  {
+   "id": "id-env-var",
+   "title": "Environment variable name",
+   "use": "validate",
+   "flavor": "posix",
+   "pattern": "^[A-Z_][A-Z0-9_]*$",
+   "flags": "m",
+   "text": "PATH\n_X1\n1X\nlower",
+   "matches": [
+    "PATH",
+    "_X1"
+   ],
+   "note": "Shells also allow lower case."
+  },
+  {
+   "id": "id-isbn13",
+   "title": "ISBN-13 with hyphens",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b97[89]-\\d{1,5}-\\d{1,7}-\\d{1,7}-\\d\\b",
+   "flags": "",
+   "text": "ISBN 978-3-16-148410-0",
+   "matches": [
+    "978-3-16-148410-0"
+   ],
+   "note": "Does not verify the check digit or total length."
+  },
+  {
+   "id": "id-iban",
+   "title": "IBAN shape",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[A-Z]{2}\\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?$",
+   "flags": "m",
+   "text": "GB82 WEST 1234 5698 7654 32\nDE89370400440532013000\nXX1",
+   "matches": [
+    "GB82 WEST 1234 5698 7654 32",
+    "DE89370400440532013000"
+   ],
+   "note": "Shape only; the checksum needs code."
+  },
+  {
+   "id": "id-us-zip",
+   "title": "US ZIP code",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^\\d{5}(?:-\\d{4})?$",
+   "flags": "m",
+   "text": "73301\n94103-1234\n1234\n123456",
+   "matches": [
+    "73301",
+    "94103-1234"
+   ],
+   "note": "Does not check that the code exists."
+  },
+  {
+   "id": "id-ca-postal",
+   "title": "Canadian postal code",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[A-CEGHJ-NPR-TVXY]\\d[A-CEGHJ-NPR-TV-Z] ?\\d[A-CEGHJ-NPR-TV-Z]\\d$",
+   "flags": "m",
+   "text": "K1A 0B1\nH2X1Y4\nD1A 1A1",
+   "matches": [
+    "K1A 0B1",
+    "H2X1Y4"
+   ],
+   "note": "Upper case only."
+  },
+  {
+   "id": "id-mac",
+   "title": "MAC address",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[0-9A-Fa-f]{2}(?:([:-])[0-9A-Fa-f]{2})(?:\\1[0-9A-Fa-f]{2}){4}\\b",
+   "flags": "",
+   "text": "eth0 00:1a:2b:3c:4d:5e, bad 00:1a-2b:3c:4d:5e",
+   "matches": [
+    "00:1a:2b:3c:4d:5e"
+   ],
+   "note": "Uses a backreference to keep one separator, so Go and Rust cannot run it."
+  },
+  {
+   "id": "id-ticket",
+   "title": "Issue tracker key",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<project>[A-Z][A-Z0-9]+)-(?<number>\\d+)\\b",
+   "flags": "",
+   "text": "Closes ABC-123 and OPS2-7, not a-1",
+   "matches": [
+    "ABC-123",
+    "OPS2-7"
+   ],
+   "note": "Also matches text such as UTF-8."
+  },
+  {
+   "id": "id-hex-color",
+   "title": "CSS hex color",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\\b",
+   "flags": "",
+   "text": "#fff #1A2b3C #12345 #00000080",
+   "matches": [
+    "#fff",
+    "#1A2b3C",
+    "#00000080"
+   ],
+   "note": "Also matches issue numbers such as #123."
+  },
+  {
+   "id": "id-plate",
+   "title": "Plate of three letters and four digits",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^[A-Z]{3}-?\\d{4}$",
+   "flags": "m",
+   "text": "ABC-1234\nXYZ9876\nAB-12345",
+   "matches": [
+    "ABC-1234",
+    "XYZ9876"
+   ],
+   "note": "One made-up format; real plates vary by place."
+  },
+  {
+   "id": "id-password",
+   "title": "Password with mixed characters",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{12,}$",
+   "flags": "m",
+   "text": "Correct-Horse-9\nshort1A!\nalllowercase-123",
+   "matches": [
+    "Correct-Horse-9"
+   ],
+   "note": "Length matters more than these rules; check breach lists too."
+  }
+ ]
+}

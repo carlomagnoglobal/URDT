@@ -1,0 +1,215 @@
+{
+ "category": "web-network",
+ "title": "Web and network",
+ "examples": [
+  {
+   "id": "web-url",
+   "title": "HTTP and HTTPS URLs",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "https?://[^\\s<>\"]+[^\\s<>\".,;:!?)]",
+   "flags": "",
+   "text": "See https://example.com/a?b=1, or http://test.local.",
+   "matches": [
+    "https://example.com/a?b=1",
+    "http://test.local"
+   ],
+   "note": "Drops a final parenthesis that belongs to the URL."
+  },
+  {
+   "id": "web-url-parts",
+   "title": "Parts of a URL",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?<scheme>[a-z][a-z0-9+.-]*)://(?<host>[^/\\s:?#]+)(?::(?<port>\\d+))?(?<path>/[^\\s?#]*)?",
+   "flags": "",
+   "text": "ftp://files.example.org:21/pub/a.txt",
+   "matches": [
+    "ftp://files.example.org:21/pub/a.txt"
+   ],
+   "note": "No user info or bracketed IPv6 hosts."
+  },
+  {
+   "id": "web-query",
+   "title": "Query string parameters",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "[?&](?<key>[^=&#\\s]+)=(?<value>[^&#\\s]*)",
+   "flags": "",
+   "text": "/s?q=regex&page=2#top",
+   "matches": [
+    "?q=regex",
+    "&page=2"
+   ],
+   "note": "Leaves percent-encoding as it is."
+  },
+  {
+   "id": "web-ipv4",
+   "title": "IPv4 address",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b",
+   "flags": "",
+   "text": "hosts 192.168.1.1 and 10.0.0.255, not 300.1.1.1",
+   "matches": [
+    "192.168.1.1",
+    "10.0.0.255"
+   ],
+   "note": "Also matches inside longer dotted numbers."
+  },
+  {
+   "id": "web-private-ip",
+   "title": "Private IPv4 ranges",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:10(?:\\.\\d{1,3}){3}|192\\.168(?:\\.\\d{1,3}){2}|172\\.(?:1[6-9]|2\\d|3[01])(?:\\.\\d{1,3}){2})\\b",
+   "flags": "",
+   "text": "10.1.2.3 8.8.8.8 172.20.0.1 172.32.0.1 192.168.0.9",
+   "matches": [
+    "10.1.2.3",
+    "172.20.0.1",
+    "192.168.0.9"
+   ],
+   "note": "Does not check each octet is at most 255."
+  },
+  {
+   "id": "web-cidr",
+   "title": "IPv4 CIDR block",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<address>\\d{1,3}(?:\\.\\d{1,3}){3})/(?<bits>3[0-2]|[12]?\\d)\\b",
+   "flags": "",
+   "text": "10.0.0.0/8 and 192.168.1.0/24, not 1.2.3.4/33",
+   "matches": [
+    "10.0.0.0/8",
+    "192.168.1.0/24"
+   ],
+   "note": "Does not check octets."
+  },
+  {
+   "id": "web-ipv6-full",
+   "title": "Uncompressed IPv6 address",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}$",
+   "flags": "im",
+   "text": "2001:0db8:0000:0000:0000:ff00:0042:8329\n2001:db8::1",
+   "matches": [
+    "2001:0db8:0000:0000:0000:ff00:0042:8329"
+   ],
+   "note": "The :: short form is not accepted."
+  },
+  {
+   "id": "web-domain",
+   "title": "Domain name",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$",
+   "flags": "im",
+   "text": "example.com\nsub.domain.co.uk\n-bad.com\nlocalhost",
+   "matches": [
+    "example.com",
+    "sub.domain.co.uk"
+   ],
+   "note": "ASCII only; internationalized names need punycode first."
+  },
+  {
+   "id": "web-port",
+   "title": "Port number",
+   "use": "validate",
+   "flavor": "pcre2",
+   "pattern": "^(?:6553[0-5]|655[0-2]\\d|65[0-4]\\d\\d|6[0-4]\\d{3}|[1-5]\\d{4}|[1-9]\\d{0,3})$",
+   "flags": "m",
+   "text": "80\n65535\n65536\n0",
+   "matches": [
+    "80",
+    "65535"
+   ],
+   "note": "Port 0 is rejected."
+  },
+  {
+   "id": "web-html-tag",
+   "title": "Simple HTML tags",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "</?[a-zA-Z][a-zA-Z0-9-]*(?:\\s[^<>]*)?/?>",
+   "flags": "",
+   "text": "<p class=\"a\">x<br/></p> 1 < 2",
+   "matches": [
+    "<p class=\"a\">",
+    "<br/>",
+    "</p>"
+   ],
+   "note": "Not an HTML parser: a > inside an attribute breaks it."
+  },
+  {
+   "id": "web-href",
+   "title": "Link targets in HTML",
+   "use": "extract",
+   "flavor": "javascript",
+   "pattern": "href\\s*=\\s*([\"\\'])(?<url>.*?)\\1",
+   "flags": "i",
+   "text": "<a href=\"/a\">1</a> <a HREF='b.html'>2</a>",
+   "matches": [
+    "href=\"/a\"",
+    "HREF='b.html'"
+   ],
+   "note": "Quoted values only."
+  },
+  {
+   "id": "web-mime",
+   "title": "MIME type",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:application|audio|image|text|video|multipart|font)/[\\w.+-]+",
+   "flags": "",
+   "text": "text/html; image/svg+xml; and/or",
+   "matches": [
+    "text/html",
+    "image/svg+xml"
+   ],
+   "note": "Parameters such as charset are left out."
+  },
+  {
+   "id": "web-user-agent",
+   "title": "Browser name and version",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<browser>Firefox|Chrome|Edg|Version)/(?<version>\\d+)",
+   "flags": "",
+   "text": "Mozilla/5.0 Chrome/140.0 Safari/537.36",
+   "matches": [
+    "Chrome/140"
+   ],
+   "note": "User agents lie; prefer feature detection."
+  },
+  {
+   "id": "web-markdown-link",
+   "title": "Markdown links",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "(?<!!)\\[(?<label>[^\\]]*)\\]\\((?<url>[^)\\s]+)\\)",
+   "flags": "",
+   "text": "[docs](https://example.com) ![img](a.png)",
+   "matches": [
+    "[docs](https://example.com)"
+   ],
+   "note": "No nested brackets or parentheses in the URL."
+  },
+  {
+   "id": "web-path-split",
+   "title": "Split a URL path",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "/+",
+   "flags": "",
+   "text": "/api//v1/users",
+   "matches": [
+    "/",
+    "//",
+    "/"
+   ],
+   "note": "The matches are the separators."
+  }
+ ]
+}

@@ -1,0 +1,214 @@
+{
+ "category": "logs",
+ "title": "Logs",
+ "examples": [
+  {
+   "id": "log-level",
+   "title": "Log level",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\\b",
+   "flags": "",
+   "text": "INFO start\nWARN disk\nERROR: boom\nINFORMATION",
+   "matches": [
+    "INFO",
+    "WARN",
+    "ERROR"
+   ],
+   "note": "Upper case only."
+  },
+  {
+   "id": "log-error-lines",
+   "title": "Lines containing ERROR",
+   "use": "find",
+   "flavor": "posix",
+   "pattern": "^.*ERROR.*$",
+   "flags": "m",
+   "text": "ok\n12:00 ERROR no space\ndone\nERROR again",
+   "matches": [
+    "12:00 ERROR no space",
+    "ERROR again"
+   ],
+   "note": "Also matches ERRORS and NOERROR."
+  },
+  {
+   "id": "log-access",
+   "title": "Web access log line",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<ip>\\S+) \\S+ \\S+ \\[(?<time>[^\\]]+)\\] \"(?<method>[A-Z]+) (?<path>\\S+)[^\"]*\" (?<status>\\d{3})",
+   "flags": "m",
+   "text": "203.0.113.7 - - [24/Dec/2026:18:00:00 +0000] \"GET /index.html HTTP/1.1\" 200 512",
+   "matches": [
+    "203.0.113.7 - - [24/Dec/2026:18:00:00 +0000] \"GET /index.html HTTP/1.1\" 200"
+   ],
+   "note": "Common and combined formats only."
+  },
+  {
+   "id": "log-syslog",
+   "title": "Syslog prefix",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "^(?<month>[A-Z][a-z]{2}) +(?<day>\\d\\d?) (?<time>\\d\\d:\\d\\d:\\d\\d) (?<host>\\S+) (?<proc>[\\w./-]+)(?:\\[(?<pid>\\d+)\\])?:",
+   "flags": "m",
+   "text": "Dec  4 09:01:02 web1 sshd[812]: Accepted",
+   "matches": [
+    "Dec  4 09:01:02 web1 sshd[812]:"
+   ],
+   "note": "Traditional BSD format, without a year."
+  },
+  {
+   "id": "log-status-error",
+   "title": "HTTP 4xx and 5xx status",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "(?<=\" )[45]\\d\\d\\b",
+   "flags": "",
+   "text": "\"GET /a\" 200 1\n\"GET /b\" 404 0\n\"POST /c\" 503 9",
+   "matches": [
+    "404",
+    "503"
+   ],
+   "note": "Relies on the status following a quoted request."
+  },
+  {
+   "id": "log-kv",
+   "title": "key=value pairs",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<key>\\w+)=(?<value>\"[^\"]*\"|\\S+)",
+   "flags": "",
+   "text": "user=ana action=\"log in\" ms=12",
+   "matches": [
+    "user=ana",
+    "action=\"log in\"",
+    "ms=12"
+   ],
+   "note": "No escaped quotes inside values."
+  },
+  {
+   "id": "log-uuid-request",
+   "title": "Request id",
+   "use": "extract",
+   "flavor": "javascript",
+   "pattern": "\\breq(?:uest)?[_-]?id[=: ]+(?<id>[\\w-]{8,})",
+   "flags": "i",
+   "text": "requestId=abc123def456 REQ_ID: 9f8e-7d6c-5b4a",
+   "matches": [
+    "requestId=abc123def456",
+    "REQ_ID: 9f8e-7d6c-5b4a"
+   ],
+   "note": "Ids shorter than 8 characters are ignored."
+  },
+  {
+   "id": "log-stack-js",
+   "title": "JavaScript stack frame",
+   "use": "extract",
+   "flavor": "javascript",
+   "pattern": "at (?<fn>[\\w.<>]+) \\((?<file>[^():]+):(?<line>\\d+):(?<col>\\d+)\\)",
+   "flags": "",
+   "text": "Error\n    at Object.run (/app/src/a.js:10:5)\n    at main (/app/i.js:2:1)",
+   "matches": [
+    "at Object.run (/app/src/a.js:10:5)",
+    "at main (/app/i.js:2:1)"
+   ],
+   "note": "Skips anonymous frames and Windows drive letters."
+  },
+  {
+   "id": "log-stack-python",
+   "title": "Python traceback frame",
+   "use": "extract",
+   "flavor": "python",
+   "pattern": "File \"(?P<file>[^\"]+)\", line (?P<line>\\d+)",
+   "flags": "",
+   "text": "File \"/srv/app.py\", line 42, in run",
+   "matches": [
+    "File \"/srv/app.py\", line 42"
+   ],
+   "note": "Only the location, not the source line."
+  },
+  {
+   "id": "log-stack-java",
+   "title": "Java stack frame",
+   "use": "extract",
+   "flavor": "java",
+   "pattern": "\\bat (?<cls>[\\w.$]+)\\.(?<method>[\\w$<>]+)\\((?<file>\\w+\\.java):(?<line>\\d+)\\)",
+   "flags": "",
+   "text": "at com.example.Main.run(Main.java:17)",
+   "matches": [
+    "at com.example.Main.run(Main.java:17)"
+   ],
+   "note": "Skips native and unknown-source frames."
+  },
+  {
+   "id": "log-latency",
+   "title": "Slow requests of one second or more",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[1-9]\\d{3,}ms\\b",
+   "flags": "",
+   "text": "a 45ms b 1200ms c 999ms d 30000ms",
+   "matches": [
+    "1200ms",
+    "30000ms"
+   ],
+   "note": "Milliseconds only."
+  },
+  {
+   "id": "log-bracket",
+   "title": "Bracketed fields",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\[([^\\[\\]]*)\\]",
+   "flags": "",
+   "text": "[2026-12-24] [worker-3] started",
+   "matches": [
+    "[2026-12-24]",
+    "[worker-3]"
+   ],
+   "note": "No nested brackets."
+  },
+  {
+   "id": "log-ansi",
+   "title": "ANSI color codes",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\x1b\\[[0-9;]*m",
+   "flags": "",
+   "text": "\u001b[31mred\u001b[0m plain",
+   "matches": [
+    "\u001b[31m",
+    "\u001b[0m"
+   ],
+   "note": "Color codes only, not cursor movement."
+  },
+  {
+   "id": "log-repeat",
+   "title": "Repeated line",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "^(.+)\\n\\1$",
+   "flags": "m",
+   "text": "retrying\nretrying\nok",
+   "matches": [
+    "retrying\nretrying"
+   ],
+   "note": "Uses a backreference, so Go and Rust cannot express it."
+  },
+  {
+   "id": "log-fields-split",
+   "title": "Split a delimited log record",
+   "use": "split",
+   "flavor": "pcre2",
+   "pattern": "\\s*\\|\\s*",
+   "flags": "",
+   "text": "a | b|c  |  d",
+   "matches": [
+    " | ",
+    "|",
+    "  |  "
+   ],
+   "note": "The matches are the separators; no quoted fields."
+  }
+ ]
+}

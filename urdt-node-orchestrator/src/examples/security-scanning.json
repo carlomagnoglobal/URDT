@@ -1,0 +1,205 @@
+{
+ "category": "security-scanning",
+ "title": "Security scanning",
+ "examples": [
+  {
+   "id": "sec-aws-key",
+   "title": "AWS access key id",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b",
+   "flags": "",
+   "text": "key=AKIAIOSFODNN7EXAMPLE",
+   "matches": [
+    "AKIAIOSFODNN7EXAMPLE"
+   ],
+   "note": "The sample is AWS's documented fake key. Finds ids, not secrets."
+  },
+  {
+   "id": "sec-private-key",
+   "title": "Private key header",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----",
+   "flags": "",
+   "text": "-----BEGIN RSA PRIVATE KEY-----\n(sample)",
+   "matches": [
+    "-----BEGIN RSA PRIVATE KEY-----"
+   ],
+   "note": "PEM headers only."
+  },
+  {
+   "id": "sec-assignment",
+   "title": "Hard-coded secret assignment",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b(?<name>password|passwd|secret|api[_-]?key|token)\\s*[:=]\\s*[\"\\'](?<value>[^\"\\']{6,})[\"\\']",
+   "flags": "i",
+   "text": "password = \"example-only\"\ntoken: \"\"",
+   "matches": [
+    "password = \"example-only\""
+   ],
+   "note": "Misses unquoted values and other names."
+  },
+  {
+   "id": "sec-url-credentials",
+   "title": "Credentials in a URL",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "\\b[a-z][a-z0-9+.-]*://(?<user>[^/\\s:@]+):(?<password>[^/\\s@]+)@",
+   "flags": "i",
+   "text": "db postgres://app:example@localhost/x and http://host/",
+   "matches": [
+    "postgres://app:example@"
+   ],
+   "note": "An @ inside the password confuses it."
+  },
+  {
+   "id": "sec-bearer",
+   "title": "Bearer token header",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\bBearer\\s+[A-Za-z0-9._~+/-]{8,}=*",
+   "flags": "i",
+   "text": "Authorization: Bearer example.token.value",
+   "matches": [
+    "Bearer example.token.value"
+   ],
+   "note": "Any long word after Bearer matches."
+  },
+  {
+   "id": "sec-card",
+   "title": "Payment card shaped numbers",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:\\d[ -]?){13,19}\\b(?<![ -])",
+   "flags": "",
+   "text": "card 4111 1111 1111 1111 order 12345",
+   "matches": [
+    "4111 1111 1111 1111"
+   ],
+   "note": "The sample is a test number. Confirm with a Luhn check."
+  },
+  {
+   "id": "sec-ssn",
+   "title": "US Social Security number shape",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?!000|666|9\\d\\d)\\d{3}-(?!00)\\d\\d-(?!0000)\\d{4}\\b",
+   "flags": "",
+   "text": "fake 078-05-1120 and 000-12-3456",
+   "matches": [
+    "078-05-1120"
+   ],
+   "note": "The sample is a long-voided number; hyphenated form only."
+  },
+  {
+   "id": "sec-sql-injection",
+   "title": "Common SQL injection probes",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\'\\s*or\\s+\\'?\\d+\\'?\\s*=\\s*\\'?\\d+|\\bunion\\s+select\\b|;\\s*drop\\s+table\\b",
+   "flags": "i",
+   "text": "q=' OR 1=1 -- and UNION SELECT x",
+   "matches": [
+    "' OR 1=1",
+    "UNION SELECT"
+   ],
+   "note": "Easy to evade: use parameterized queries, not filters."
+  },
+  {
+   "id": "sec-script-tag",
+   "title": "Script tags and inline handlers",
+   "use": "find",
+   "flavor": "javascript",
+   "pattern": "<script\\b|\\bon[a-z]+\\s*=\\s*[\"\\']",
+   "flags": "i",
+   "text": "<SCRIPT>x</script> <img onerror=\"y\">",
+   "matches": [
+    "<SCRIPT",
+    "onerror=\""
+   ],
+   "note": "Not a defence against XSS: encode output and use a CSP."
+  },
+  {
+   "id": "sec-eval",
+   "title": "Dynamic code execution calls",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b(?:eval|exec|system)\\s*\\(",
+   "flags": "",
+   "text": "eval(x); os.system (cmd); evaluate(1)",
+   "matches": [
+    "eval(",
+    "system ("
+   ],
+   "note": "A starting point for review, with false alarms."
+  },
+  {
+   "id": "sec-plain-http",
+   "title": "Unencrypted links",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\bhttp://(?!localhost\\b|127\\.0\\.0\\.1\\b)[^\\s\"\\'<>]+",
+   "flags": "",
+   "text": "http://example.com http://localhost:4870 https://a.b",
+   "matches": [
+    "http://example.com"
+   ],
+   "note": "Uses lookahead, so Go and Rust cannot run it."
+  },
+  {
+   "id": "sec-redact-email",
+   "title": "Addresses to redact from logs",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\b[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+\\b",
+   "flags": "",
+   "text": "login ana@example.com from 203.0.113.9",
+   "matches": [
+    "ana@example.com"
+   ],
+   "note": "Redacts addresses only."
+  },
+  {
+   "id": "sec-failed-login",
+   "title": "Failed SSH logins",
+   "use": "extract",
+   "flavor": "pcre2",
+   "pattern": "Failed password for (?:invalid user )?(?<user>\\S+) from (?<ip>\\S+)",
+   "flags": "",
+   "text": "Failed password for invalid user admin from 203.0.113.5 port 22",
+   "matches": [
+    "Failed password for invalid user admin from 203.0.113.5"
+   ],
+   "note": "OpenSSH wording only."
+  },
+  {
+   "id": "sec-redos",
+   "title": "Nested quantifiers to review",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\\([^()]*[+*]\\)[+*]",
+   "flags": "",
+   "text": "risky (a+)+ and (\\d*)* but not (ab)+",
+   "matches": [
+    "(a+)+",
+    "(\\d*)*"
+   ],
+   "note": "A hint only: finds simple nesting in pattern text."
+  },
+  {
+   "id": "sec-exposed-env",
+   "title": "Requests for sensitive files",
+   "use": "find",
+   "flavor": "pcre2",
+   "pattern": "\"(?:GET|POST) /\\S*(?:\\.env|\\.git/|wp-config\\.php)\\S*",
+   "flags": "",
+   "text": "\"GET /.env HTTP/1.1\" 404\n\"GET /index.html HTTP/1.1\"",
+   "matches": [
+    "\"GET /.env"
+   ],
+   "note": "A short list of targets."
+  }
+ ]
+}
