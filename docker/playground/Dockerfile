@@ -46,6 +46,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=build /src/urdt-node-orchestrator /opt/urdt
 ENV NODE_ENV=production DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 HOME=/tmp
+# Examples are kept in SQLite (node:sqlite, still marked experimental in Node 22),
+# on a volume so that changes made in the playground survive.
+RUN mkdir /data && chown 10001:10001 /data
+VOLUME /data
+ENV URDT_EXAMPLES_DB=/data/examples.db NODE_OPTIONS=--disable-warning=ExperimentalWarning
 WORKDIR /opt/urdt
 USER 10001:10001
 EXPOSE 4870

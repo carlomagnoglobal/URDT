@@ -167,3 +167,6 @@ urdt-node-orchestrator/engines/posix/urdt-posix.wasm
 
 # Obsidian vault settings
 .obsidian/
+
+# Built example database
+*.db

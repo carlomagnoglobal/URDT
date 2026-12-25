@@ -6,6 +6,7 @@
 **/*.key
 **/*.pem
 **/*.log
+**/*.db
 **/node_modules
 **/target
 urdt-node-orchestrator/native

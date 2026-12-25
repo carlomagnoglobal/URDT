@@ -22,6 +22,16 @@ docker compose down
 `doctor` prints an SDK message instead of a version for `.NET`, because the image
 has only the .NET runtime. The engine itself works.
 
+The examples are kept in SQLite at `/data/examples.db`, on the
+`dk-urdt-examples` volume. Add, edit, delete and restore them in the playground,
+under **Examples**. Changes survive restarts and image updates;
+`docker compose down -v` deletes them. There is no login, so keep the port on
+127.0.0.1. Back up with:
+
+```bash
+docker cp dk-urdt-playground:/data/examples.db ./examples-backup.db
+```
+
 ## Publish by hand
 
 ```bash
