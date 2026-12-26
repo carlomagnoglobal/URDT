@@ -1,5 +1,34 @@
 # URDT — Universal Regex Designer & Tester
 
+[![CI](https://github.com/carlomagnoglobal/URDT/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/carlomagnoglobal/URDT/actions/workflows/ci.yml)
+[![Docker image](https://github.com/carlomagnoglobal/URDT/actions/workflows/docker-publish.yml/badge.svg?branch=main)](https://github.com/carlomagnoglobal/URDT/actions/workflows/docker-publish.yml)
+[![Docker pulls](https://img.shields.io/docker/pulls/carlomagnoglobal/urdt?logo=docker&logoColor=white)](https://hub.docker.com/r/carlomagnoglobal/urdt)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+**Built with**
+
+![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)
+![WebAssembly](https://img.shields.io/badge/WebAssembly-654FF0?logo=webassembly&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=black)
+![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-5FA04E?logo=nodedotjs&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
+
+**Regex engines** (plus JavaScript and Rust)
+
+![PCRE2](https://img.shields.io/badge/PCRE2-4B5563)
+![Perl](https://img.shields.io/badge/Perl-0073A1?logo=perl&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
+![.NET](https://img.shields.io/badge/.NET-512BD4?logo=dotnet&logoColor=white)
+![Java](https://img.shields.io/badge/Java-437291?logo=openjdk&logoColor=white)
+![Ruby](https://img.shields.io/badge/Ruby-CC342D?logo=ruby&logoColor=white)
+![Go](https://img.shields.io/badge/Go-00ADD8?logo=go&logoColor=white)
+![C++](https://img.shields.io/badge/C%2B%2B-00599C?logo=cplusplus&logoColor=white)
+![ICU](https://img.shields.io/badge/ICU-5455FE?logo=unicode&logoColor=white)
+![POSIX ERE](https://img.shields.io/badge/POSIX_ERE-4EAA25?logo=gnubash&logoColor=white)
+![Emacs](https://img.shields.io/badge/Emacs-7F5AB6?logo=gnuemacs&logoColor=white)
+
 Write a regular expression once and test it on the real engines of thirteen
 flavors. URDT runs each pattern natively, returns one result shape for every
 flavor, and reports where the flavors disagree.
