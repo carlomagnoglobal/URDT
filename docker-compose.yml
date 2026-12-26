@@ -1,6 +1,6 @@
 services:
   playground:
-    image: carlomagnoglobal/lis:dk-urdt-playground
+    image: carlomagnoglobal/urdt:latest
     build:
       context: .
       dockerfile: docker/playground/Dockerfile

@@ -1,8 +1,7 @@
 # Docker image: build, run and publish
 
-One image, `carlomagnoglobal/lis:dk-urdt-playground`: the `urdt serve` playground
-with all thirteen engines. The repository is private and shared between projects,
-so URDT tags always start with `dk-urdt-`. Never use `latest` or `dk-lis-*`.
+One image, `carlomagnoglobal/urdt`: the `urdt serve` playground with all thirteen
+engines. The Docker Hub repository is public.
 
 ## Build and run
 
@@ -39,23 +38,17 @@ docker login -u carlomagnoglobal    # paste a Read & Write access token
 docker compose push
 ```
 
-## Publish with GitHub Actions (January 2027 or later)
+## Publish with GitHub Actions
 
-Workflows are off for now. The draft is `docs/docker-publish.yml`.
+`.github/workflows/docker-publish.yml` uses the repository secrets
+`DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Read & Write access token).
+When the token expires, create a new one and run `gh secret set DOCKERHUB_TOKEN`.
 
-1. Set the secrets:
-   ```bash
-   gh secret set DOCKERHUB_USERNAME --body "carlomagnoglobal"
-   gh secret set DOCKERHUB_TOKEN     # paste the token, then Ctrl+D
-   ```
-2. `git mv docs/docker-publish.yml .github/workflows/docker-publish.yml`,
-   remove the DRAFT comment, and open a pull request. It builds without pushing.
-
-A push to `main` publishes `dk-urdt-playground` and `dk-urdt-playground-<sha>`.
-A `v1.2.0` tag publishes `dk-urdt-playground-1.2.0`, and also starts the npm
-release workflow (`release.yml`) if that one is enabled.
+- A pull request that touches the image builds it without pushing.
+- A push to `main` that touches the image publishes `latest` and `sha-<commit>`.
+- A `v1.2.0` tag publishes `1.2.0`, and also starts the npm release workflow
+  (`release.yml`) if that one is enabled.
 
 ## Servers
 
-Use a Read-only token: `docker login -u carlomagnoglobal`, then
-`docker compose pull && docker compose up -d`.
+No login is needed: `docker compose pull && docker compose up -d`.

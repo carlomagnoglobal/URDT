@@ -1,9 +1,7 @@
-# DRAFT, not active. GitHub only runs workflows in .github/workflows/.
-# To enable (January 2027 or later), see docs/build-and-publish.md.
-name: Build and publish images
+name: Docker image
 
 # Pull requests only build (no push, no secrets needed).
-# Pushes to main and v* tags publish to Docker Hub (carlomagnoglobal/lis).
+# Pushes to main and v* tags publish to Docker Hub (carlomagnoglobal/urdt).
 on:
   push:
     branches: [main]
@@ -20,22 +18,19 @@ on:
       - "urdt-core-rs/**"
       - "urdt-node-orchestrator/**"
       - "docker-compose.yml"
+      - ".github/workflows/docker-publish.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  REPO: carlomagnoglobal/lis
+  REPO: carlomagnoglobal/urdt
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: dk-urdt-playground, file: docker/playground/Dockerfile }
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -48,7 +43,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # Tags: <name> (moving, main only), <name>-<short sha>, <name>-<version> on v* tags
+      # Tags: latest and sha-<short sha> on main, <version> on v* tags
       - name: Image tags
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
@@ -56,18 +51,18 @@ jobs:
           images: ${{ env.REPO }}
           flavor: latest=false
           tags: |
-            type=raw,value=${{ matrix.name }},enable=${{ github.ref == 'refs/heads/main' }}
-            type=raw,value=${{ matrix.name }}-{{sha}},enable=${{ github.ref == 'refs/heads/main' }}
-            type=match,pattern=v(.*),group=1,prefix=${{ matrix.name }}-
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,enable=${{ github.ref == 'refs/heads/main' }}
+            type=match,pattern=v(.*),group=1
 
       - name: Build (and push)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           pull: true
-          file: ${{ matrix.file }}
+          file: docker/playground/Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

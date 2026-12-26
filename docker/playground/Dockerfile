@@ -1,6 +1,6 @@
 # URDT playground (`urdt serve`) with all thirteen regex engines.
 # Build from the repository root:
-#   docker build -f docker/playground/Dockerfile -t carlomagnoglobal/lis:dk-urdt-playground .
+#   docker build -f docker/playground/Dockerfile -t carlomagnoglobal/urdt:latest .
 # Same Ubuntu release as CI, so the engines match the measured flavor tables.
 
 FROM node:22-bookworm-slim AS node
